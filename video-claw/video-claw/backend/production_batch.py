@@ -184,8 +184,19 @@ def supervise(out, bench):
             if complete == expected:
                 save_record(statefile, dict(state="complete",updated=now(),complete=complete))
                 return
-            errors = [s.get("error","").lower() for s in cases.values() if s["state"] == "blocked"]
+            errors = []
+            unresolved = []
             transient = ("timed out","timeout","rate increased","throttl","429","manual selection required")
+            for name, case_state in cases.items():
+                if case_state["state"] != "blocked":
+                    continue
+                error = case_state.get("error","").lower()
+                errors.append(error)
+                folder = out / bench / name
+                invalid_shots = error in ("'shots'", "'keyframes'", "'panels'", "'visual_plan'")
+                recoverable_schema = invalid_shots and (folder/"character_design.json").exists() and not (folder/"storyboard.json").exists()
+                if not recoverable_schema and not any(t in error for t in transient):
+                    unresolved.append(error)
             uncertain = []
             for name,state in cases.items():
                 if state["state"] == "complete":
@@ -196,7 +207,7 @@ def supervise(out, bench):
                     uncertain.extend(str(p) for p in folder.glob("*.pending"))
             previous = load(statefile) if statefile.exists() else {}
             attempt = previous.get("attempt",0) if previous.get("complete") == complete else 0
-            if uncertain or any(not any(t in e for t in transient) for e in errors) or attempt >= 2:
+            if uncertain or unresolved or attempt >= 2:
                 save_record(statefile,dict(state="needs_attention",complete=complete,attempt=attempt,
                                           updated=now(),errors=errors,video_receipts=uncertain))
             else:
