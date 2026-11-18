@@ -165,6 +165,48 @@ def monitor(out, bench):
         time.sleep(900)
 
 
+def supervise(out, bench):
+    """Resume after a recoverable stop. The production worker owns the serial lock."""
+    import fcntl
+    import sys
+    expected = sum(c["benchmark"] == bench for c in load(DEFAULT / "manifest.json")["cases"])
+    statefile = out / (bench + ".recovery.json")
+    while True:
+        with (out / (bench + ".lock")).open("a") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                idle = True
+            except BlockingIOError:
+                idle = False
+        if idle:
+            cases = {p.parent.name:load(p) for p in (out / bench).glob("*/status.json")}
+            complete = sum(s["state"] == "complete" for s in cases.values())
+            if complete == expected:
+                save_record(statefile, dict(state="complete",updated=now(),complete=complete))
+                return
+            errors = [s.get("error","").lower() for s in cases.values() if s["state"] == "blocked"]
+            transient = ("timed out","timeout","rate increased","throttl","429","manual selection required")
+            uncertain = []
+            for name,state in cases.items():
+                if state["state"] == "complete":
+                    continue
+                evidence = out / bench / name / "inputs.json"
+                if evidence.exists():
+                    folder = BACKEND / "code/result/video" / load(evidence)["session_id"]
+                    uncertain.extend(str(p) for p in folder.glob("*.pending"))
+            previous = load(statefile) if statefile.exists() else {}
+            attempt = previous.get("attempt",0) if previous.get("complete") == complete else 0
+            if uncertain or any(not any(t in e for t in transient) for e in errors) or attempt >= 2:
+                save_record(statefile,dict(state="needs_attention",complete=complete,attempt=attempt,
+                                          updated=now(),errors=errors,video_receipts=uncertain))
+            else:
+                save_record(statefile,dict(state="resuming",complete=complete,attempt=attempt+1,updated=now()))
+                with (out / (bench + ".log")).open("a") as log:
+                    subprocess.run([sys.executable,"-u",str(Path(__file__).resolve()),bench,"--out",str(out)],
+                                   cwd=BACKEND,stdout=log,stderr=subprocess.STDOUT)
+        time.sleep(900)
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("benchmark",choices=("directorbench","msvbench"))
@@ -172,10 +214,13 @@ def main():
     parser.add_argument("--model",choices=MODELS,default="wan3.0-video")
     parser.add_argument("--monitor",action="store_true",help="Read serial job status and verify output presence every 15 minutes")
     parser.add_argument("--wait-for-worker",action="store_true",help="Wait until the current serial worker exits naturally before continuing unfinished cases")
+    parser.add_argument("--supervise",action="store_true",help="Recover unattended serial jobs after transient failures")
     args=parser.parse_args()
     args.out=args.out.resolve()
     args.out.mkdir(parents=True,exist_ok=True)
     os.chdir(BACKEND)
+    if args.supervise:
+        return supervise(args.out,args.benchmark)
     if args.monitor:
         return monitor(args.out, args.benchmark)
     credentials()
