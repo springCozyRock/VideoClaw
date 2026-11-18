@@ -171,6 +171,7 @@ def main():
     parser.add_argument("--out",type=Path,required=True)
     parser.add_argument("--model",choices=MODELS,default="wan3.0-video")
     parser.add_argument("--monitor",action="store_true",help="Read serial job status and verify output presence every 15 minutes")
+    parser.add_argument("--wait-for-worker",action="store_true",help="Wait until the current serial worker exits naturally before continuing unfinished cases")
     args=parser.parse_args()
     args.out=args.out.resolve()
     args.out.mkdir(parents=True,exist_ok=True)
@@ -180,7 +181,7 @@ def main():
     credentials()
     import fcntl
     lock=(args.out/(args.benchmark+".lock")).open("a")
-    fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+    fcntl.flock(lock, fcntl.LOCK_EX if args.wait_for_worker else fcntl.LOCK_EX | fcntl.LOCK_NB)
     for case in load(DEFAULT/"manifest.json")["cases"]:
         if case["benchmark"]!=args.benchmark:
             continue
