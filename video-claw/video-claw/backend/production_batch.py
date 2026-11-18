@@ -64,7 +64,7 @@ async def generate(args,key,folder):
     entry,canonical,request,intervention=verified_case(DEFAULT,key)
     sid="bench_"+hashlib.sha256(str(folder.resolve()).encode()).hexdigest()[:20]
     models=dict(video_model=args.model,video_generation_mode="segment",enable_concurrency=False)
-    data=dict(request) | models | {"session_id":sid,"_cache_production_steps":True}
+    data=dict(request) | models | {"session_id":sid,"_cache_production_steps":True,"image_budget_fallback":"best_available"}
     start=folder/"inputs.json"
     evidence=dict(case=entry,raw_request=request,overrides=models,session_id=sid,
                   frozen_files={p.name:digest(p) for p in (DEFAULT/"inputs"/key).glob("*.json")})

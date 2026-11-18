@@ -57,7 +57,7 @@ def make_image(agent, data, client, row, category, template, evaluator, brief, s
                 row.update(saved)
         _draw(agent,data,client,row,category,template,evaluator,brief,sources,force,folder,state)
         versions = row.get("versions", [])
-        if row.get("selected") or len(versions) < 3 or row.get("selection_review"):
+        if row.get("selected") or len(versions) < 3:
             return
         from models.vlm_client import VLM
         paths = [source["selected"] for source in sources]
@@ -68,17 +68,29 @@ def make_image(agent, data, client, row, category, template, evaluator, brief, s
         prompt = render("reference","eval_candidates", purpose=evaluator, brief=brief,
                         sources=[s["name"] for s in sources], count=len(candidates), reviews=reviews)
         try:
-            assessment = read_json(VLM().query(prompt, image_paths=paths + candidates, model=data["vlm_model"], session_id=data["session_id"]))
+            assessment = row.get("selection_review") or read_json(VLM().query(prompt, image_paths=paths + candidates, model=data["vlm_model"], session_id=data["session_id"]))
             index = assessment.get("candidate")
             if type(index) is not int or not 1 <= index <= len(candidates) or type(assessment.get("usable")) is not bool:
                 raise ValueError("候选素材复核结果无效")
         except (TypeError, KeyError, ValueError) as exc:
             row["selection_error"] = str(exc)
+            if data.get("image_budget_fallback") == "best_available":
+                from PIL import Image
+                for file in reversed(candidates):
+                    try:
+                        with Image.open(file) as image:
+                            image.verify()
+                    except (OSError, ValueError):
+                        continue
+                    row.update(selected=file,status="done",selection_reason="latest_decodable_after_review_error",
+                               budget_exhausted=True)
+                    break
             save_record(state,row)
             return
         row.update(selection_review=assessment, budget_exhausted=True)
-        if assessment["usable"]:
-            row.update(selected=candidates[index-1],status="done")
+        if assessment["usable"] or data.get("image_budget_fallback") == "best_available":
+            row.update(selected=candidates[index-1],status="done",
+                       selection_reason="usable_after_comparison" if assessment["usable"] else "best_available_with_issues")
         save_record(state,row)
 
 
