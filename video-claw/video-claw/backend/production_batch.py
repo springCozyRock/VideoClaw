@@ -64,7 +64,7 @@ async def generate(args,key,folder):
     entry,canonical,request,intervention=verified_case(DEFAULT,key)
     sid="bench_"+hashlib.sha256(str(folder.resolve()).encode()).hexdigest()[:20]
     models=dict(video_model=args.model,video_generation_mode="segment",enable_concurrency=False)
-    data=dict(request,**{}) | models | {"session_id":sid,"_cache_production_steps":True}
+    data=dict(request) | models | {"session_id":sid,"_cache_production_steps":True}
     start=folder/"inputs.json"
     evidence=dict(case=entry,raw_request=request,overrides=models,session_id=sid,
                   frozen_files={p.name:digest(p) for p in (DEFAULT/"inputs"/key).glob("*.json")})
@@ -114,7 +114,17 @@ async def generate(args,key,folder):
     finals=[]
     for video in outputs:
         path=Path(video["path"]).resolve()
-        finals.append(dict(path=str(path),manifest=str(Path(video["manifest"]).resolve()),duration=verify_movie(path)))
+        manifest = Path(video["manifest"]).resolve()
+        episode = next(e for e in artifacts["storyboard"]["episodes"] if e["episode_number"] == video["episode"])
+        planned = episode["segments"]
+        cuts = load(manifest)["clips"]
+        if [c["segment_id"] for c in cuts] != [s["segment_id"] for s in planned]:
+            raise ValueError("成片采用的片段与分镜顺序不一致")
+        duration = verify_movie(path)
+        expected = sum(s["total_duration"] for s in planned)
+        if abs(duration - expected) > max(1, len(planned) * 0.25):
+            raise ValueError(f"成片时长 {duration:.2f} 秒与计划 {expected} 秒不匹配")
+        finals.append(dict(path=str(path),manifest=str(manifest),duration=duration,expected_duration=expected))
     if not finals:
         raise ValueError("No final film")
     save_record(folder/"status.json",dict(state="complete",finals=finals,updated=now()))
