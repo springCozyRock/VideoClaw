@@ -47,6 +47,19 @@ def result(data, rows, **extra):
     return dict(payload=payload, stage_completed=bool(ready), requires_intervention=not ready)
 
 
+def review_json(prompt, images, data):
+    from time import sleep
+    from models.vlm_client import VLM
+    for attempt in range(3):
+        try:
+            return read_json(VLM().query(prompt, image_paths=images, model=data["vlm_model"], session_id=data["session_id"]))
+        except Exception as exc:
+            transient = any(term in str(exc).lower() for term in ("rate", "throttl", "429", "timeout", "timed out"))
+            if not transient or attempt == 2:
+                raise
+            sleep(10 * (attempt + 1))
+
+
 def make_image(agent, data, client, row, category, template, evaluator, brief, sources, force=False):
     folder=Path("code/result/image")/safe_key(data["session_id"])/"production"/safe_key(row["id"])
     with exclusive(folder):
@@ -59,9 +72,9 @@ def make_image(agent, data, client, row, category, template, evaluator, brief, s
         versions = row.get("versions", [])
         budget = folder / "draw_budget.json"
         attempts = json.loads(budget.read_text())["attempts"] if budget.exists() else len(versions)
-        if row.get("selected") or not versions or attempts < 3:
+        missing_review = bool(versions and row.get("records",{}).get(versions[-1],{}).get("review",{}).get("review_error"))
+        if row.get("selected") or not versions or (attempts < 3 and not missing_review):
             return
-        from models.vlm_client import VLM
         paths = [source["selected"] for source in sources]
         candidates = [file for file in versions if Path(file).is_file()]
         if not candidates:
@@ -70,11 +83,11 @@ def make_image(agent, data, client, row, category, template, evaluator, brief, s
         prompt = render("reference","eval_candidates", purpose=evaluator, brief=brief,
                         sources=[s["name"] for s in sources], count=len(candidates), reviews=reviews)
         try:
-            assessment = row.get("selection_review") or read_json(VLM().query(prompt, image_paths=paths + candidates, model=data["vlm_model"], session_id=data["session_id"]))
+            assessment = row.get("selection_review") or review_json(prompt, paths + candidates, data)
             index = assessment.get("candidate")
             if type(index) is not int or not 1 <= index <= len(candidates) or type(assessment.get("usable")) is not bool:
                 raise ValueError("候选素材复核结果无效")
-        except (TypeError, KeyError, ValueError) as exc:
+        except Exception as exc:
             row["selection_error"] = str(exc)
             if data.get("image_budget_fallback") == "best_available":
                 from PIL import Image
@@ -85,11 +98,11 @@ def make_image(agent, data, client, row, category, template, evaluator, brief, s
                     except (OSError, ValueError):
                         continue
                     row.update(selected=file,status="done",selection_reason="latest_decodable_after_review_error",
-                               budget_exhausted=True)
+                               budget_exhausted=attempts >= 3)
                     break
             save_record(state,row)
             return
-        row.update(selection_review=assessment, budget_exhausted=True)
+        row.update(selection_review=assessment, budget_exhausted=attempts >= 3)
         if assessment["usable"] or data.get("image_budget_fallback") == "best_available":
             row.update(selected=candidates[index-1],status="done",
                        selection_reason="usable_after_comparison" if assessment["usable"] else "best_available_with_issues")
@@ -98,7 +111,6 @@ def make_image(agent, data, client, row, category, template, evaluator, brief, s
 
 
 def _draw(agent,data,client,row,category,template,evaluator,brief,sources,force,folder,state):
-    from models.vlm_client import VLM
     sid = data["session_id"]
     style = agent._get_style_prompt(data.get("style","realistic"))
     ratio=data.get("video_ratio","16:9")
@@ -138,11 +150,11 @@ def _draw(agent,data,client,row,category,template,evaluator,brief,sources,force,
         review_prompt=render("character" if evaluator=="eval_asset" else "reference", evaluator,
                              brief=brief,sources=descriptions)
         try:
-            review=read_json(VLM().query(review_prompt,image_paths=paths+[file],model=data["vlm_model"],session_id=sid))
+            review=review_json(review_prompt, paths+[file], data)
             if type(review.get("is_acceptable")) is not bool:
                 raise ValueError("评审缺少合格标记")
         except Exception as exc:
-            review=dict(is_acceptable=False,issues=[str(exc)],suggested_fix="")
+            review=dict(is_acceptable=False,issues=[str(exc)],review_error=str(exc),suggested_fix="")
         row.setdefault("versions",[]).append(file)
         row.setdefault("records",{})[file]=dict(prompt=prompt,model=model,sources=paths,review=review)
         row["visual_prompt"]=prompt
