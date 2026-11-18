@@ -1,0 +1,4 @@
+Revise the script using both reviews and output only the complete script. Preserve the genre, episode count, scene and cast headers, <action> tags and dialogue format. Use 25–30 action or dialogue lines per episode. Retain requested shots, actions, species, dialogue and visible evidence of consequential changes. Resolve conflicting suggestions in favor of fidelity to the brief.
+Script: {script_text}
+Dialogue review: {dialogue_critique}
+Plot review: {plot_critique}

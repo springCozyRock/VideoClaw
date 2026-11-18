@@ -1,0 +1,4 @@
+Write a filmable script for the supplied genre, audience, duration and style. Retain specified shots, actions, dialogue, species and settings. Show changes of possession, wardrobe and knowledge when later scenes depend on them. Action, instruction and music can progress visually. Use dialogue where the material calls for it.
+Output exactly {episodes} episodes as script text. Number headings from ## Episode 1. Start each scene with **1-1 Day Ext Location** using the actual episode, scene, time and setting, followed by Characters: and the cast. Use 25–30 action or dialogue lines per episode. Start action lines with <action>. Format dialogue as Speaker (delivery): words. Reuse established location names.
+Brief: {idea}
+Style: {style}

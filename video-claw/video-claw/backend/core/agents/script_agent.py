@@ -186,6 +186,21 @@ class ScriptWriterAgent(AgentInterface):
             if isinstance(modified, str):
                 modified = self._extract_json_from_text(modified) or {}
             is_zh = any('\u4e00' <= c <= '\u9fff' for c in modified.get("title", ""))
+            if (self._merge_session_params(input_data).get("video_generation_mode") == "segment"
+                    and not modified.get("asset_catalog")):
+                from core.production import catalog, ask, bind_scenes
+                assets = catalog(modified)
+                original_episodes = modified["episodes"]
+                for ep in original_episodes:
+                    text = ep["content"]
+                    numbered = "\n".join(f"{i} {line}" for i,line in enumerate(text.splitlines(),1))
+                    acts = await asyncio.to_thread(ask,self,self._merge_session_params(input_data),"script","production_acts",
+                                                  episodes=1,script_text=numbered,catalog=assets)
+                    bound = bind_scenes(text,acts,assets,1)[0]["scenes"]
+                    for i,scene in enumerate(bound,1):
+                        scene["scene_id"]=f"sc_{ep['episode_number']:02d}_{i:02d}"
+                    ep["scenes"]=bound
+                modified["asset_catalog"]=assets
             modified["session_id"] = sid
             # 【优化】移除手动调用 self._save_result，依靠 Orchestrator 自动保存
             return {"payload": modified, "requires_intervention": False, "stage_completed": True}
@@ -221,6 +236,13 @@ class ScriptWriterAgent(AgentInterface):
             return {"payload": final_data, "requires_intervention": False, "stage_completed": True}
         # ---------------------------------------------------- #
 
+        def main_prompt(name,lang):
+            if self._merge_session_params(input_data).get("video_generation_mode") == "segment" and name in {
+                "generate_script","eval_plot","revise_script","trim_script","repair_episode_count"
+            }:
+                name = "production_" + name
+            return _get_script_prompt(name,lang)
+
         async def run_smart_continue():
             import copy
             sid = input_data.get("session_id", "")
@@ -255,7 +277,7 @@ class ScriptWriterAgent(AgentInterface):
 
             _log_progress(30, "正在生成续写剧本文本...")
             prompt_name = "smart_continue_script"
-            prompt = _get_script_prompt(prompt_name, "zh").format(
+            prompt = main_prompt(prompt_name, "zh").format(
                 episodes_text=existing_episodes_text,
                 chars_text=existing_chars_text,
                 settings_text=existing_settings_text,
@@ -268,15 +290,15 @@ class ScriptWriterAgent(AgentInterface):
             sequel_script_text = await loop.run_in_executor(None, self._cancellable_query, llm, prompt, [], llm_model, True, sid, web_search)
 
             _log_progress(50, "正在进行台词评估...")
-            eval_dialogue_prompt = _get_script_prompt("eval_dialogue", "zh" if is_zh else "en").format(script_text=sequel_script_text)
+            eval_dialogue_prompt = main_prompt("eval_dialogue", "zh" if is_zh else "en").format(script_text=sequel_script_text)
             dialogue_critique = await loop.run_in_executor(None, self._cancellable_query, llm, eval_dialogue_prompt, [], llm_model, True, sid, web_search)
             
             _log_progress(55, "正在进行情节评估...")
-            eval_plot_prompt = _get_script_prompt("eval_plot", "zh" if is_zh else "en").format(script_text=sequel_script_text)
+            eval_plot_prompt = main_prompt("eval_plot", "zh" if is_zh else "en").format(script_text=sequel_script_text)
             plot_critique = await loop.run_in_executor(None, self._cancellable_query, llm, eval_plot_prompt, [], llm_model, True, sid, web_search)
             
             _log_progress(58, "正在根据评估意见优化续写内容...")
-            revise_prompt = _get_script_prompt("revise_script", "zh" if is_zh else "en").format(
+            revise_prompt = main_prompt("revise_script", "zh" if is_zh else "en").format(
                 script_text=sequel_script_text, 
                 dialogue_critique=dialogue_critique, 
                 plot_critique=plot_critique
@@ -284,7 +306,7 @@ class ScriptWriterAgent(AgentInterface):
             sequel_script_text = await loop.run_in_executor(None, self._cancellable_query, llm, revise_prompt, [], llm_model, True, sid, web_search)
 
             _log_progress(60, "提取新增人物/场景...")
-            meta_prompt = _get_script_prompt("meta_extract_sequel", "zh").format(
+            meta_prompt = main_prompt("meta_extract_sequel", "zh").format(
                 existing_chars=existing_chars_text,
                 existing_settings=existing_settings_text,
                 sequel_script=sequel_script_text
@@ -301,7 +323,7 @@ class ScriptWriterAgent(AgentInterface):
                 s["setting_id"] = self._gen_id("set")
 
             _log_progress(80, "结构化续写集数据...")
-            extract_prompt = _get_script_prompt("act_extract_sequel", "zh").format(
+            extract_prompt = main_prompt("act_extract_sequel", "zh").format(
                 sequel_script=sequel_script_text,
                 start_episode_num=last_episode_num + 1,
                 episodes_to_add=episodes_to_add
@@ -406,7 +428,7 @@ class ScriptWriterAgent(AgentInterface):
                         stats,
                     )
                     _log_progress(12 if phase == "初稿" else 45, f"{phase}篇幅超限，正在删减到每集{self.MAX_EPISODE_LINES}行以内...")
-                    trim_prompt = _get_script_prompt("trim_script", "zh" if is_zh else "en").format(
+                    trim_prompt = main_prompt("trim_script", "zh" if is_zh else "en").format(
                         script_text=trimmed,
                         min_lines=self.MIN_EPISODE_LINES,
                         max_lines=self.MAX_EPISODE_LINES,
@@ -429,7 +451,7 @@ class ScriptWriterAgent(AgentInterface):
                         feedback,
                     )
                     _log_progress(14 if phase == "初稿" else 48, f"{phase}集数不一致，正在修正为{episodes}集...")
-                    repair_prompt = _get_script_prompt("repair_episode_count", "zh" if is_zh else "en").format(
+                    repair_prompt = main_prompt("repair_episode_count", "zh" if is_zh else "en").format(
                         script_text=repaired,
                         episodes=episodes,
                         episode_report=feedback,
@@ -440,38 +462,70 @@ class ScriptWriterAgent(AgentInterface):
                     repaired = await _trim_script_if_needed(repaired, f"{phase}集数修复后")
                 return repaired
 
-            # 1. Generate full script
-            _log_progress(10, "正在生成完整剧本文本初稿...")
-            prompt = _get_script_prompt("generate_script", "zh" if is_zh else "en").format(idea=idea, style=style, episodes=episodes)
+            from core.production import batch_cache
+            from core.production_media import save_record
+            folder = batch_cache(input_data)
+            draft = folder / "revised_script.json" if folder else None
+            if draft and draft.is_file():
+                full_script_text = json.loads(draft.read_text())
+            else:
+                # 1. Generate full script
+                _log_progress(10, "正在生成完整剧本文本初稿...")
+                prompt = main_prompt("generate_script", "zh" if is_zh else "en").format(idea=idea, style=style, episodes=episodes)
 
-            full_script_text = await loop.run_in_executor(None, self._cancellable_query, llm, prompt, [], llm_model, True, sid, web_search)
-            logger.info(f"[ScriptWriter] Initial script generated ({len(full_script_text)} chars)")
-            full_script_text = await _trim_script_if_needed(full_script_text, "初稿")
-            full_script_text = await _repair_episode_count_if_needed(full_script_text, "初稿")
-            
-            _log_progress(20, "正在进行台词评估...")
-            eval_dialogue_prompt = _get_script_prompt("eval_dialogue", "zh" if is_zh else "en").format(script_text=full_script_text)
-            dialogue_critique = await loop.run_in_executor(None, self._cancellable_query, llm, eval_dialogue_prompt, [], llm_model, True, sid, web_search)
-            
-            _log_progress(30, "正在进行情节评估...")
-            eval_plot_prompt = _get_script_prompt("eval_plot", "zh" if is_zh else "en").format(script_text=full_script_text)
-            plot_critique = await loop.run_in_executor(None, self._cancellable_query, llm, eval_plot_prompt, [], llm_model, True, sid, web_search)
-            
-            _log_progress(40, "正在根据评估意见优化剧本...")
-            revise_prompt = _get_script_prompt("revise_script", "zh" if is_zh else "en").format(
-                script_text=full_script_text, 
-                dialogue_critique=dialogue_critique, 
-                plot_critique=plot_critique
-            )
-            full_script_text = await loop.run_in_executor(None, self._cancellable_query, llm, revise_prompt, [], llm_model, True, sid, web_search)
-            logger.info(f"[ScriptWriter] Final script generated ({len(full_script_text)} chars)")
-            full_script_text = await _trim_script_if_needed(full_script_text, "优化后")
-            full_script_text = await _repair_episode_count_if_needed(full_script_text, "优化后")
+                full_script_text = await loop.run_in_executor(None, self._cancellable_query, llm, prompt, [], llm_model, True, sid, web_search)
+                logger.info(f"[ScriptWriter] Initial script generated ({len(full_script_text)} chars)")
+                full_script_text = await _trim_script_if_needed(full_script_text, "初稿")
+                full_script_text = await _repair_episode_count_if_needed(full_script_text, "初稿")
+
+                _log_progress(20, "正在进行台词评估...")
+                eval_dialogue_prompt = main_prompt("eval_dialogue", "zh" if is_zh else "en").format(script_text=full_script_text)
+                dialogue_critique = await loop.run_in_executor(None, self._cancellable_query, llm, eval_dialogue_prompt, [], llm_model, True, sid, web_search)
+
+                _log_progress(30, "正在进行情节评估...")
+                eval_plot_prompt = main_prompt("eval_plot", "zh" if is_zh else "en").format(script_text=full_script_text)
+                plot_critique = await loop.run_in_executor(None, self._cancellable_query, llm, eval_plot_prompt, [], llm_model, True, sid, web_search)
+
+                _log_progress(40, "正在根据评估意见优化剧本...")
+                revise_prompt = main_prompt("revise_script", "zh" if is_zh else "en").format(
+                    script_text=full_script_text,
+                    dialogue_critique=dialogue_critique,
+                    plot_critique=plot_critique
+                )
+                full_script_text = await loop.run_in_executor(None, self._cancellable_query, llm, revise_prompt, [], llm_model, True, sid, web_search)
+                logger.info(f"[ScriptWriter] Final script generated ({len(full_script_text)} chars)")
+                full_script_text = await _trim_script_if_needed(full_script_text, "优化后")
+                full_script_text = await _repair_episode_count_if_needed(full_script_text, "优化后")
+
+                if draft:
+                    save_record(draft,full_script_text)
 
             _log_progress(60, "最终剧本生成完成，正在提取人物/场景信息...")
 
+            if self._merge_session_params(input_data).get("video_generation_mode") == "segment":
+                from core.production import ask, catalog, bind_scenes, validated_ask
+                meta_file = folder / "extracted_meta.json" if folder else None
+                if meta_file and meta_file.is_file():
+                    meta = json.loads(meta_file.read_text())
+                else:
+                    meta = await asyncio.to_thread(ask,self,input_data,"script","production_meta",script_text=full_script_text)
+                    if meta_file:
+                        save_record(meta_file,meta)
+                assets = catalog(meta)
+                numbered = "\n".join(f"{n} {line}" for n,line in enumerate(full_script_text.splitlines(),1))
+                acts = await asyncio.to_thread(validated_ask,self,input_data,"production_acts",
+                                               lambda acts: bind_scenes(full_script_text,acts,assets,episodes),
+                                               category="script",episodes=episodes,
+                                               script_text=numbered,catalog=assets)
+                payload = dict(meta, project_id=f"proj_{sid}",session_id=sid,version=2,
+                               created_at=datetime.now(timezone.utc).isoformat(),asset_catalog=assets,
+                               episodes=acts,
+                               meta=dict(generation_model=llm_model,generation_prompt=idea,original_text=full_script_text))
+                self._save_result(payload,sid,is_zh)
+                return payload
+
             # 2. Extract meta data -> total_episodes, characters, settings
-            meta_prompt = _get_script_prompt("meta_extract", "zh" if is_zh else "en").format(script_text=full_script_text, outline=full_script_text)
+            meta_prompt = main_prompt("meta_extract", "zh" if is_zh else "en").format(script_text=full_script_text, outline=full_script_text)
             meta_raw = await loop.run_in_executor(None, self._cancellable_query, llm, meta_prompt, [], llm_model, True, sid, web_search)
             meta_res = self._extract_json_from_text(meta_raw)
             meta_data = meta_res if isinstance(meta_res, dict) else {}
@@ -489,7 +543,7 @@ class ScriptWriterAgent(AgentInterface):
             # 3. 解析各集数据 - 针对新版数组输出格式进行优化
             _log_progress(80, "开始结构化全集数据...")
             
-            extract_prompt = _get_script_prompt("act_extract", "zh" if is_zh else "en").format(
+            extract_prompt = main_prompt("act_extract", "zh" if is_zh else "en").format(
                 script_text=full_script_text,
                 episodes=episodes,
             )

@@ -15,6 +15,7 @@ import time
 import logging
 import requests
 import base64
+import mimetypes
 from typing import Optional
 from config import Config
 
@@ -82,43 +83,33 @@ class SeedanceVideoClient:
         # 根据 Seedance 2.0 文档更新接口路径
         url = f"{self.base_url}/contents/generations/tasks"
         
-        if not os.path.exists(image_path):
-            raise FileNotFoundError(f"输入图片不存在: {image_path}")
-            
-        with open(image_path, "rb") as f:
-            img_data = base64.b64encode(f.read()).decode("utf-8")
-        ext = os.path.splitext(image_path)[1].lower()
-        mime = "image/png" if ext == ".png" else "image/jpeg"
-        image_base64 = f"data:{mime};base64,{img_data}"
-
-        # 构建 content 数组
-        content = []
-        if prompt:
-            content.append({
-                "type": "text",
-                "text": prompt
-            })
-        
-        # 图生视频-首帧
-        content.append({
-            "type": "image_url",
-            "image_url": {
-                "url": image_base64
-            },
-            "role": "first_frame"
-        })
+        refs = kwargs.get("reference_image_paths") or []
+        last = kwargs.get("last_image_path")
+        if (refs and (image_path or last)) or (not refs and not image_path):
+            raise ValueError("Invalid reference/endpoint image combination")
+        media = [("reference_image", path) for path in refs]
+        if image_path:
+            media.append(("first_frame", image_path))
+        if last:
+            media.append(("last_frame", last))
+        content = [{"type": "text", "text": prompt}]
+        for role, path in media:
+            with open(path, "rb") as stream:
+                encoded = base64.b64encode(stream.read()).decode("ascii")
+            mime = mimetypes.guess_type(path)[0] or "image/jpeg"
+            content.append({"type":"image_url","role":role,"image_url":{"url":f"data:{mime};base64,{encoded}"}})
 
         payload = {
             "model": model,
             "content": content,
             "duration": duration,
-            "ratio": kwargs.get("ratio", "adaptive"),
+            "ratio": "adaptive" if image_path and "2-5" in model else kwargs.get("ratio", "adaptive"),
             "resolution": kwargs.get("resolution", "720p")
         }
 
         # 合并其他可选参数 (如 seed, watermark)
         for key in ["seed", "watermark", "generate_audio"]:
-            if key in kwargs:
+            if kwargs.get(key) is not None:
                 payload[key] = kwargs[key]
 
         logger.info(f"SeedanceVideoClient: 提交任务 model={model}, duration={duration}s")

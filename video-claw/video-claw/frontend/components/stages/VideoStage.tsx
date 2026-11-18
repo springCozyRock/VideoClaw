@@ -363,6 +363,8 @@ export default function VideoStage({ state, sessionId, onConfirm, onIntervene, o
   // 检查每个 clip 是否有对应的参考图
   const hasReferenceImage = useCallback((clipId: string): boolean => {
     if (!referenceArtifact?.scenes) return false;
+    const materials = referenceArtifact.scenes.filter((s: any) => s.segment_id === clipId);
+    if (materials.length) return materials.every((m: any) => Boolean(m.selected));
     const refScene = referenceArtifact.scenes.find((s: any) => s.id === clipId);
     return !!(refScene?.selected || refScene?.versions?.length);
   }, [referenceArtifact]);

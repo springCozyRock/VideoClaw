@@ -11,12 +11,18 @@ export interface ProviderGroup {
     models: ModelOption[];
 }
 
-export type VideoGenerationMode = 'first_frame' | 'start_end_frame' | 'reference';
+export type VideoGenerationMode = 'first_frame' | 'start_end_frame' | 'reference' | 'segment';
 
 export const VIDEO_GENERATION_MODES: Array<{ id: VideoGenerationMode; label: string; ability: string; modelKey: string }> = [
+    { id: 'segment', label: '逐片段规划（四模式）', ability: 'segment', modelKey: 'video_model' },
     { id: 'first_frame', label: '首帧生视频', ability: 'first_frame_i2v', modelKey: 'video_first_frame_model' },
     { id: 'start_end_frame', label: '首尾帧生视频', ability: 'start_end_frame_i2v', modelKey: 'video_start_end_model' },
     { id: 'reference', label: '参考图生视频', ability: 'reference_to_video', modelKey: 'video_reference_model' },
+];
+
+export const segmentModels: ProviderGroup[] = [
+    { provider: 'dashscope', label: 'Wan 3.0', models: ['wan3.0-video','wan3.0-video-prime'].map(id => ({id,label:id})) },
+    { provider: 'ark', label: 'Seedance 2.5', models: ['doubao-seedance-2-5-260628','doubao-seedance-2-5-flash-261115'].map(id => ({id,label:id})) },
 ];
 
 export function videoModeAbility(mode: string | undefined) {

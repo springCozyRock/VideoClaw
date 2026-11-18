@@ -478,6 +478,10 @@ class CharacterDesignerAgent(AgentInterface):
             ark_api_key=settings.ARK_API_KEY,
             ark_base_url=settings.ARK_BASE_URL,
         )
+        input_data = self._merge_session_params(input_data)
+        if input_data.get("video_generation_mode") == "segment":
+            from core.production_media import assets
+            return await asyncio.to_thread(assets,self,input_data,img_client,intervention or {})
         rewrite_results = self._collect_rewrite_results(self._session_artifact(input_data, "character_design"))
 
         # ═══════════ 介入: 重新生成指定素材 ═══════════

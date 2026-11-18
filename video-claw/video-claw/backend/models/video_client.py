@@ -196,7 +196,7 @@ class VideoClient:
                 resolution,
                 seed,
                 watermark,
-                generate_audio,
+                generate_audio, last_image_path, reference_image_paths,
             )
         elif "wan" in model_lower or "happyhorse" in model_lower:
             return self._generate_wan(
@@ -322,12 +322,14 @@ class VideoClient:
         seed: Optional[int] = None,
         watermark: Optional[bool] = None,
         generate_audio: Optional[bool] = None,
+        last_image_path: Optional[str] = None,
+        reference_image_paths: Optional[list[str]] = None,
     ) -> str:
         """通过 Seedance 模型生成视频"""
         logger.info("VideoClient routed to Seedance: model=%s", model)
         return self.seedance_client.generate_video(
             prompt=prompt,
-            image_path=image_path,
+            image_path=image_path, last_image_path=last_image_path, reference_image_paths=reference_image_paths,
             save_path=save_path,
             model=model,
             duration=duration,

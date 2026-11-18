@@ -1,36 +1,12 @@
-你是影视分镜设计师。请为第 {episode_number} 集《{episode_title}》的第 {segment_number} 个视频片段设计镜头。
-
-只输出一个 JSON 对象，不要 Markdown，不要解释。格式必须是：
-{{
-  "location": "{location}",
-  "characters": {characters},
-  "shots": [
-    {{
-      "unit_id": "U001",
-      "shot_type": "中景",
-      "duration": 5,
-      "content": "中景，平视机位，..."
-    }}
-  ]
-}}
-
-硬性规则：
-1. shots 必须与输入 items 一一对应，unit_id 不能遗漏、不能重复、不能新增。
-2. 每个 shot.duration 默认等于对应 item.duration；如果本片段 items 总时长不足 5 秒，请只延长最后一个 shot.duration，使 shots 总时长达到 5 秒。
-3. shot_type 只能是“近景”“中景”“全景”。
-4. 本片段第一个分镜必须是“中景”或“全景”，拍摄位置必须是“平视”，能同时拍到这个片段中的所有人物，并描述所有人物站位。
-5. 每个 content 都必须包含拍摄位置：相机从什么角度拍摄，人物朝向在画面中怎样。
-6. 动作/台词必须保留原文，不要改写；可以在 content 中补充镜头调度，但原文必须完整出现。
-7. 场景空间必须严格遵守 scene_context 中的“内/外”。如果 scene_space 是“外”，所有镜头都必须是外景，不得写“室内、内景、房间内、帐篷内、营帐内、帐内”等内景表达；如果 scene_space 是“内”，不得写“室外、户外、露天、外景、帐外、门外”等外景表达。
-8. 风格参考：{style}。
-
-{retry_feedback}
-
-片段信息：
-scene_context: {scene_context}
-scene_time: {scene_time}
-scene_space: {scene_space}
-location: {location}
-characters: {characters}
-total_duration: {total_duration}
-items: {items}
+设计本段镜头，输出一个 JSON 对象。shots 每项含 unit_id、shot_type、duration（秒）、content；与输入单元一一对应，content 只写可见动作、构图、运镜和表演，程序根据 unit_id 保留动作和台词原文，不要重抄或改写台词及原始数据。时长之和等于 {duration}。新场可建立空间，同场可延续近景。另给 generation_mode、mode_reason、visual_plan。需要后段承接时才写 continuity_note 和 observation_question（中性问题，不含预期答案）。
+visual_plan.sources 为素材数组，每项含 look_id、purpose，仅引用所给的外观编号。
+fflf2v：另给 first_frame、last_frame，两项均为单张画面的文字描述。
+multiref2v：sources 给每张图的外观或布局职责。
+keyframe2v：另给有序 keyframes，每项含 unit_id、moment、visible_state；允许多帧同属一个镜头，也可只指定一个中间瞬间。无需每镜一帧。
+grid2v：另给 reading_order 和有序 panels，每项含 unit_id、visual_beat，多格可属同一镜头。
+模型能力 {capabilities}
+场次及承接 {scene}
+可用资产 {assets}
+剧本单元 {units}
+风格 {style}
+若场次输入含 validation_error，按其中错误修正 previous_answer，返回完整合法 JSON。所有模式专属字段均位于 visual_plan 内。

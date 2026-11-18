@@ -19,7 +19,7 @@ logger = logging.getLogger(__name__)
 
 def _get_storyboard_prompt(name: str, lang: str = "zh") -> str:
     from prompts.loader import load_prompt_with_fallback
-    return load_prompt_with_fallback("storyboard", name, lang, "zh")
+    return load_prompt_with_fallback("storyboard", "legacy_" + name, lang, "zh")
 
 class StoryboardAgent(AgentInterface):
     def __init__(self):
@@ -1314,6 +1314,12 @@ class StoryboardAgent(AgentInterface):
             ep_t = ep.get("act_title", f"第{ep_n}集")
             ep_c = ep.get("content", "")
             report_storyboard_note(f"正在处理第 {ep_n} 集分镜")
+            if input_data.get("video_generation_mode") == "segment":
+                from core.production import design_episode
+                if not ep.get("scenes"):
+                    raise ValueError("缺少场次结构，请先在逐段模式下准备剧本")
+                prior = next((e["content"] for e in episodes if e["episode_number"] == ep_n-1), "")
+                return await asyncio.to_thread(design_episode,self,input_data,ep,script_data,prior)
             segments = await self._design_episode_storyboard(
                 ep_n,
                 ep_t,

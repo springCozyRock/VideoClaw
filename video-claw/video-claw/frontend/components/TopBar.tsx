@@ -6,7 +6,7 @@ import clsx from 'clsx';
 import {
   VIDEO_RATIOS,
   VIDEO_RESOLUTIONS,
-  VIDEO_GENERATION_MODES,
+  VIDEO_GENERATION_MODES, segmentModels,
   type ProviderGroup,
   type VideoGenerationMode,
 } from '@/config/models';
@@ -146,13 +146,13 @@ function ModelSelector({
     onChange({ ...config, [key]: val });
   };
 
-  const activeVideoModel =
+  const activeVideoModel = config.video_generation_mode === 'segment' ? config.video_model :
     config.video_generation_mode === 'start_end_frame'
       ? config.video_start_end_model
       : config.video_generation_mode === 'reference'
         ? config.video_reference_model
         : config.video_first_frame_model;
-  const activeVideoProviders =
+  const activeVideoProviders = config.video_generation_mode === 'segment' ? segmentModels :
     config.video_generation_mode === 'start_end_frame'
       ? startEndVideoProviders
       : config.video_generation_mode === 'reference'
@@ -161,7 +161,7 @@ function ModelSelector({
   const activeVideoLabel = VIDEO_GENERATION_MODES.find(item => item.id === config.video_generation_mode)?.label || '首帧生视频';
 
   const updateVideoMode = (mode: VideoGenerationMode) => {
-    const nextModel =
+    const nextModel = mode === 'segment' ? 'wan3.0-video' :
       mode === 'start_end_frame'
         ? config.video_start_end_model
         : mode === 'reference'
@@ -171,6 +171,7 @@ function ModelSelector({
   };
 
   const updateActiveVideoModel = (model: string) => {
+    if (config.video_generation_mode === 'segment') { onChange({...config, video_model:model}); return; }
     if (config.video_generation_mode === 'start_end_frame') {
       onChange({ ...config, video_start_end_model: model, video_model: model });
     } else if (config.video_generation_mode === 'reference') {

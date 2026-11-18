@@ -20,6 +20,8 @@ interface Shot {
 }
 
 interface Segment {
+  generation_mode?: string;
+  mode_reason?: string;
   segment_id: string;
   segment_number: number;
   episode_number: number;
@@ -286,6 +288,7 @@ export default function StoryboardStage({
                         <div className="flex items-center justify-between bg-gray-50/50 rounded-lg px-4 py-2 border border-gray-100">
                           <div className="flex items-center gap-6">
                             <span className="text-xs font-black text-gray-400">#{segment.segment_number}</span>
+                            {segment.generation_mode && <span title={segment.mode_reason} className="text-sm text-violet-700">{segment.generation_mode}</span>}
                             <div className="flex items-center gap-1.5">
                               <MapPin className="w-3.5 h-3.5 text-gray-400" />
                               <span className="text-sm font-bold text-gray-800">

@@ -466,6 +466,9 @@ class WorkflowEngine:
             if not isinstance(episodes, list):
                 return
                 
+            if any(s.get("visual_plan") for ep in episodes for s in ep.get("segments",[])):
+                # Production materials have independent IDs and versions.
+                return
             all_sync_clips = []
             for ep in episodes:
                 if not isinstance(ep, dict): continue
@@ -621,7 +624,7 @@ class WorkflowEngine:
             
             if s_val == "character_design":
                 chars = art.get("characters", [])
-                sets = art.get("settings", [])
+                sets = art.get("settings", []) + art.get("props", [])
                 if any(not c.get("selected") for c in chars) or any(not s.get("selected") for s in sets):
                     has_pending = True
             elif s_val == "storyboard":
@@ -1096,7 +1099,7 @@ class WorkflowEngine:
     def _apply_artifact_update(self, state: WorkflowState, stage: str, body: Dict[str, Any]):
         """Apply a user edit to in-memory artifacts before the session is persisted."""
         merge_keys_by_stage = {
-            "character_design": ("characters", "settings"),
+            "character_design": ("characters", "settings", "props"),
             "reference_generation": ("scenes",),
             "video_generation": ("clips",),
         }
@@ -1207,7 +1210,10 @@ class WorkflowEngine:
                 if isinstance(ref_art, dict):
                     for scene in ref_art.get('scenes', []):
                         if isinstance(scene, dict) and scene.get('id') in seg_id_to_prompt:
-                            scene['description'] = seg_id_to_prompt[scene.get('id')]
+                            updated = seg_id_to_prompt[scene["id"]]
+                            if scene.get("role") and updated != scene.get("description"):
+                                scene["user_visual_prompt"] = updated
+                            scene["description"] = updated
 
                 body = {k: v for k, v in body.items() if k != "segments"}
 

@@ -8,7 +8,7 @@ import {
   STYLES,
   VIDEO_RATIOS,
   VIDEO_RESOLUTIONS,
-  VIDEO_GENERATION_MODES,
+  VIDEO_GENERATION_MODES, segmentModels,
   type ProviderGroup,
   type VideoGenerationMode,
 } from '@/config/models';
@@ -104,7 +104,8 @@ export default function HomePage({ onStartProject, onResumeProject, onDeleteSess
   const [firstFrameVideoProviders, setFirstFrameVideoProviders] = useState<ProviderGroup[]>([]);
   const [startEndVideoProviders, setStartEndVideoProviders] = useState<ProviderGroup[]>([]);
   const [referenceVideoProviders, setReferenceVideoProviders] = useState<ProviderGroup[]>([]);
-  const activeVideoModel =
+  const [segmentModel,setSegmentModel] = useState('wan3.0-video');
+  const activeVideoModel = selectedVideoMode === 'segment' ? segmentModel :
     selectedVideoMode === 'start_end_frame'
       ? selectedStartEndVideo
       : selectedVideoMode === 'reference'
@@ -195,7 +196,7 @@ export default function HomePage({ onStartProject, onResumeProject, onDeleteSess
     }
   };
 
-  const activeVideoProviders =
+  const activeVideoProviders = selectedVideoMode === 'segment' ? segmentModels :
     selectedVideoMode === 'start_end_frame'
       ? startEndVideoProviders
       : selectedVideoMode === 'reference'
@@ -203,6 +204,7 @@ export default function HomePage({ onStartProject, onResumeProject, onDeleteSess
         : firstFrameVideoProviders;
 
   const setActiveVideoModel = (value: string) => {
+    if (selectedVideoMode === 'segment') { setSegmentModel(value); return; }
     if (selectedVideoMode === 'start_end_frame') {
       setSelectedStartEndVideo(value);
     } else if (selectedVideoMode === 'reference') {

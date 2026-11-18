@@ -1,0 +1,196 @@
+"""Serial generation from verified upstream cases. Does not import benchmark judges."""
+import argparse
+import asyncio
+import collections
+from datetime import datetime, timezone
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import time
+
+from benchmark_case import DEFAULT, ROOT, BACKEND
+from core.benchmark_inputs import verified_case, load, digest, import_msv
+from core.production_media import save_record
+from core.production import MODELS
+
+
+class SelectionRequired(Exception):
+    pass
+
+
+def now():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def credentials():
+    from config import Config, settings
+    if not settings.DASHSCOPE_API_KEY:
+        key=os.environ.get("DASHSCOPE_API_KEY","")
+        if not key:
+            for line in (ROOT/".env").read_text().splitlines():
+                match=re.match(r"^(?:export )?DASHSCOPE_API_KEY=(.*)$",line.strip())
+                if match:
+                    key=match[1].strip().strip("'\\\"")
+                    break
+        if not key:
+            raise RuntimeError("Project DashScope key not configured")
+        settings.DASHSCOPE_API_KEY=key
+    Config.DASHSCOPE_API_KEY = settings.DASHSCOPE_API_KEY
+    os.environ["DASHSCOPE_API_KEY"] = settings.DASHSCOPE_API_KEY
+
+
+def verify_movie(path):
+    report=subprocess.check_output(["ffprobe","-v","error","-show_entries","stream=codec_type:format=duration",
+                                    "-of","json",str(path)],text=True)
+    metadata=json.loads(report)
+    duration=float(metadata["format"]["duration"])
+    if duration<=0 or not any(s["codec_type"]=="video" for s in metadata["streams"]):
+        raise ValueError("Missing video stream")
+    subprocess.run(["ffmpeg","-nostdin","-v","error","-xerror","-i",str(path),"-map","0:v:0","-f","null","-"],check=True)
+    return duration
+
+
+async def generate(args,key,folder):
+    from core.agents.script_agent import ScriptWriterAgent
+    from core.agents.character_agent import CharacterDesignerAgent
+    from core.agents.storyboard_agent import StoryboardAgent
+    from core.agents.reference_agent import ReferenceGeneratorAgent
+    from core.agents.video_agent import VideoDirectorAgent
+    from core.agents.editor_agent import VideoEditorAgent
+    entry,canonical,request,intervention=verified_case(DEFAULT,key)
+    sid="bench_"+hashlib.sha256(str(folder.resolve()).encode()).hexdigest()[:20]
+    models=dict(video_model=args.model,video_generation_mode="segment",enable_concurrency=False)
+    data=dict(request,**{}) | models | {"session_id":sid,"_cache_production_steps":True}
+    start=folder/"inputs.json"
+    evidence=dict(case=entry,raw_request=request,overrides=models,session_id=sid,
+                  frozen_files={p.name:digest(p) for p in (DEFAULT/"inputs"/key).glob("*.json")})
+    if start.exists() and load(start)!=evidence:
+        raise RuntimeError("Frozen run contract has changed")
+    save_record(start,evidence)
+    artifacts={}
+    stages=[("script_generation",ScriptWriterAgent),("character_design",CharacterDesignerAgent),
+            ("storyboard",StoryboardAgent),("reference_generation",ReferenceGeneratorAgent),
+            ("video_generation",VideoDirectorAgent),("post_production",VideoEditorAgent)]
+    for stage,Agent in stages:
+        snapshot=folder/(stage+".json")
+        if snapshot.exists():
+            artifacts[stage]=load(snapshot)
+            continue
+        save_record(folder/"status.json",dict(state="running",case=key,stage=stage,updated=now()))
+        agent=Agent()
+        print(now(),key,stage,flush=True)
+        def progress(phase,message,percent=None,data=None):
+            save_record(folder/"progress.json",dict(stage=stage,phase=phase,message=message,updated=now()))
+        agent.set_progress_callback(progress)
+        iv=None
+        if stage=="script_generation" and intervention:
+            script=import_msv(intervention["modifications"]["modified_script"],canonical)
+            for look in script["asset_catalog"].values():
+                if "reference_file" not in look:
+                    continue
+                source=Path(look["reference_file"])
+                target=BACKEND/"code/result/image"/sid/"Assets/characters"/(look["entity_id"]+source.suffix)
+                target.parent.mkdir(parents=True,exist_ok=True)
+                shutil.copyfile(source,target)
+                look["reference_file"]=str(target)
+            iv={"modified_script":script}
+        response=await agent.process(dict(data,_session_meta=data,_session_artifacts=artifacts),iv)
+        if not response.get("stage_completed"):
+            save_record(folder/(stage+".review.json"),response["payload"])
+            raise SelectionRequired(f"{stage}: manual selection required")
+        artifact=response["payload"]
+        if stage=="storyboard" and entry["benchmark"]=="msvbench":
+            markers=[re.findall(r"\[MSVBench shot (\d+)\]",shot["source_text"]) for ep in artifact["episodes"]
+                     for seg in ep["segments"] for shot in seg["shots"]]
+            if markers!=[[f"{i:03d}"] for i in range(1,len(canonical["shots"])+1)]:
+                raise ValueError("MSVBench published shot order changed")
+        artifacts[stage]=artifact
+        save_record(snapshot,artifact)
+    outputs=artifacts["post_production"]["final_videos"]
+    finals=[]
+    for video in outputs:
+        path=Path(video["path"]).resolve()
+        finals.append(dict(path=str(path),manifest=str(Path(video["manifest"]).resolve()),duration=verify_movie(path)))
+    if not finals:
+        raise ValueError("No final film")
+    save_record(folder/"status.json",dict(state="complete",finals=finals,updated=now()))
+
+
+def monitor(out, bench):
+    expected = sum(c["benchmark"] == bench for c in load(DEFAULT / "manifest.json")["cases"])
+    while True:
+        counts = collections.Counter()
+        active = []
+        finished_seconds = []
+        for p in sorted((out / bench).glob("*/status.json")):
+            state = load(p)
+            counts[state["state"]] += 1
+            if state["state"] == "complete":
+                for film in state["finals"]:
+                    if not Path(film["path"]).is_file():
+                        active.append(dict(case=p.parent.name, error="成片文件丢失"))
+                    finished_seconds.append(film["duration"])
+            else:
+                progress = p.with_name("progress.json")
+                active.append(dict(case=p.parent.name, status=state, progress=load(progress) if progress.exists() else None))
+        lock = (out / (bench + ".lock")).open("a")
+        import fcntl
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            worker_alive = False
+        except BlockingIOError:
+            worker_alive = True
+        finally:
+            lock.close()
+        record = dict(time=now(), expected=expected, counts=counts, worker_alive=worker_alive, active=active,
+                      finished_seconds=sum(finished_seconds), free_gib=round(shutil.disk_usage(out).free / 2**30, 2))
+        with (out / (bench + ".health.jsonl")).open("a") as log:
+            print(json.dumps(record, ensure_ascii=False), file=log)
+        if counts["complete"] == expected and not active:
+            return
+        time.sleep(900)
+
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("benchmark",choices=("directorbench","msvbench"))
+    parser.add_argument("--out",type=Path,required=True)
+    parser.add_argument("--model",choices=MODELS,default="wan3.0-video")
+    parser.add_argument("--monitor",action="store_true",help="Read serial job status and verify output presence every 15 minutes")
+    args=parser.parse_args()
+    args.out=args.out.resolve()
+    args.out.mkdir(parents=True,exist_ok=True)
+    os.chdir(BACKEND)
+    if args.monitor:
+        return monitor(args.out, args.benchmark)
+    credentials()
+    import fcntl
+    lock=(args.out/(args.benchmark+".lock")).open("a")
+    fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+    for case in load(DEFAULT/"manifest.json")["cases"]:
+        if case["benchmark"]!=args.benchmark:
+            continue
+        folder=args.out/args.benchmark/case["key"]
+        folder.mkdir(parents=True,exist_ok=True)
+        if (folder/"status.json").exists() and load(folder/"status.json")["state"]=="complete":
+            continue
+        try:
+            asyncio.run(generate(args,case["key"],folder))
+        except SelectionRequired as exc:
+            save_record(folder/"status.json",dict(state="needs_review",case=case["key"],updated=now(),error=str(exc)))
+            print(now(), case["key"], exc, flush=True)
+        except Exception as exc:
+            import traceback
+            traceback.print_exc()
+            save_record(folder/"status.json",dict(state="blocked",updated=now(),error=str(exc)))
+            # Stop systemic failures before submitting further paid cases.
+            raise
+
+
+
+if __name__=="__main__":
+    main()

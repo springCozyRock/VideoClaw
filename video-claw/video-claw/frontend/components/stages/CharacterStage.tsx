@@ -522,6 +522,15 @@ export default function CharacterStage({ state, sessionId, onConfirm, onInterven
           </section>
         )}
 
+        {(state.artifact?.props || []).map((asset: AssetVersion) => (
+          <section key={asset.id} className="mb-6">
+            <h3 className="text-sm font-semibold">道具 · {asset.name}</h3>
+            <p className="text-xs text-gray-600">{asset.description}</p>
+            <ImageGallery versions={asset.versions || []} selected={asset.selected}
+              onSelect={path => onIntervene({select_props:{[asset.id]:path}})} />
+            <button className="text-sm text-violet-700" onClick={() => onIntervene({regenerate_props:[asset.id]})}>重新生成</button>
+          </section>
+        ))}
         {/* ═══ 场景列表 ═══ */}
         {hasSets && (
           <section>

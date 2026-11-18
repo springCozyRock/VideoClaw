@@ -664,6 +664,10 @@ class ReferenceGeneratorAgent(AgentInterface):
             ark_api_key=settings.ARK_API_KEY,
             ark_base_url=settings.ARK_BASE_URL,
         )
+        if input_data.get("video_generation_mode") == "segment":
+            from core.production_media import materials
+            return await asyncio.to_thread(materials,self,input_data,img_client,intervention or {})
+
 
         episodes = artifacts.get('storyboard', {}).get('episodes', [])
         if not episodes:

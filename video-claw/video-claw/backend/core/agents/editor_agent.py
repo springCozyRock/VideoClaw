@@ -6,6 +6,8 @@
 
 import os
 import re
+import json
+from uuid import uuid4
 import asyncio
 import logging
 import subprocess
@@ -60,12 +62,16 @@ class VideoEditorAgent(AgentInterface):
             os.makedirs(output_dir, exist_ok=True)
             
             # 按剧集分组片段
+            records = {}
             episodes_map = {}  # { episode_index: [clip_paths] }
             
             if clips_list:
-                for clip in clips_list:
+                ordered = sorted(clips_list,key=lambda c:(int(c.get("episode") or 1),int(c.get("index") or 0)))
+                for clip in ordered:
                     path = clip.get("selected")
                     if not path or not os.path.exists(path):
+                        if input_data.get("video_generation_mode") == "segment":
+                            raise ValueError(f"缺少选中片段 {clip.get('id')}")
                         logger.warning(f"[{sid}] Clip missing: {clip.get('id')} → {path}")
                         continue
                     
@@ -88,6 +94,8 @@ class VideoEditorAgent(AgentInterface):
                         continue
                     
                     episodes_map.setdefault(int(ep_idx), []).append(path)
+                    records.setdefault(int(ep_idx), []).append(dict(segment_id=clip.get("id"),path=path,
+                        scene_id=clip.get("scene_id"), generation=clip.get("records",{}).get(path)))
             else:
                 # 兼容旧逻辑
                 def sort_key(k: str) -> tuple:
@@ -115,8 +123,9 @@ class VideoEditorAgent(AgentInterface):
                 self._report_progress("后期制作", f"正在拼接第 {ep_idx} 集 ({i+1}/{total_eps})...", int(20 + (i/total_eps)*70))
                 
                 clip_paths = episodes_map[ep_idx]
-                list_file = os.path.join(video_dir, f'concat_list_ep{ep_idx}.txt')
-                output = os.path.join(output_dir, f'{sid}_ep{ep_idx}.mp4')
+                version = uuid4().hex
+                list_file = os.path.join(video_dir, f'concat_list_ep{ep_idx}_{version}.txt')
+                output = os.path.join(output_dir, f'{sid}_ep{ep_idx}_{version}.mp4')
                 
                 with open(list_file, 'w', encoding='utf-8') as f:
                     for p in clip_paths:
@@ -139,10 +148,13 @@ class VideoEditorAgent(AgentInterface):
                     logger.error(f"FFmpeg stderr: {e.stderr}")
                     raise Exception(f"视频拼接失败: {e.stderr}")
                 
+                manifest = output + ".json"
+                with open(manifest,"w",encoding="utf-8") as stream:
+                    json.dump(dict(episode=ep_idx,output=output,clips=records.get(ep_idx,clip_paths)),stream,ensure_ascii=False,indent=2)
                 ep_title = ep_title_map.get(ep_idx, f"第 {ep_idx} 集")
                 final_videos.append({
                     "episode": ep_idx,
-                    "path": output,
+                    "path": output, "manifest": manifest,
                     "name": ep_title
                 })
 

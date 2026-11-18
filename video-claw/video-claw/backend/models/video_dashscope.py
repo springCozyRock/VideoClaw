@@ -178,7 +178,18 @@ class DashscopeVideoClient:
 
         logger.info(f"DashscopeVideoClient: model={model}, prompt={prompt[:60]}...")
 
-        if self._is_reference_to_video_model(model):
+        if model.startswith("wan3.0"):
+            if reference_image_paths:
+                if image_path or last_image_path:
+                    raise ValueError("Wan 3.0 cannot combine endpoint and reference images")
+                media = [{"type":"reference_image","url":self._to_media_url(path)} for path in reference_image_paths]
+            else:
+                media = self._build_media(image_path=image_path,last_image_path=last_image_path,
+                                           first_clip_path=None,audio_path=None)
+            kwargs = dict(api_key=self.api_key,model=model,prompt=prompt,media=media,duration=duration,
+                          resolution=resolution or "720P",ratio=video_ratio,watermark=watermark)
+            rsp = self._with_network_retry("submit task", lambda: VideoSynthesis.call(**kwargs))
+        elif self._is_reference_to_video_model(model):
             media = self._build_reference_to_video_media(
                 image_path=image_path,
                 reference_image_path=reference_image_path,

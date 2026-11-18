@@ -26,6 +26,7 @@ VIDEO_MODE_TO_MODEL_FIELD = {
     "first_frame": "video_first_frame_model",
     "start_end_frame": "video_start_end_model",
     "reference": "video_reference_model",
+    "segment": "video_model",
 }
 
 

@@ -443,6 +443,9 @@ class VideoDirectorAgent(AgentInterface):
         input_data = self._merge_session_params(input_data)
         sid = input_data["session_id"]
         
+        if input_data.get("video_generation_mode") == "segment":
+            from core.production_media import videos
+            return await asyncio.to_thread(videos,self,input_data,intervention or {})
         # ═══ 介入：用户选择指定版本 ═══
         if intervention and "selected_clips" in intervention:
             selected_clips = intervention["selected_clips"] # Dict[segment_id, path]
