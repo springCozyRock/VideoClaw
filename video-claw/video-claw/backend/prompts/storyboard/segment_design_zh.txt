@@ -4,6 +4,9 @@ fflf2v：另给 first_frame、last_frame，两项均为单张画面的文字描�
 multiref2v：sources 给每张图的外观或布局职责。
 keyframe2v：另给有序 keyframes，每项含 unit_id、moment、visible_state；允许多帧同属一个镜头，也可只指定一个中间瞬间。无需每镜一帧。
 grid2v：另给 reading_order 和有序 panels，每项含 unit_id、visual_beat，多格可属同一镜头。
+顶层直接包含 shots、generation_mode、mode_reason、visual_plan，不要套 data 或 segment，也不要返回 JSON Schema。以下是合法结构示意，字段值和镜头数须依照本次输入替换：
+{{"shots":[{{"unit_id":"U001","shot_type":"近景","duration":3,"content":"摄影机缓慢靠近交接的物件"}}],"generation_mode":"multiref2v","mode_reason":"只需约束外观","visual_plan":{{"sources":[{{"look_id":"来自本场素材表的编号","purpose":"约束物件的形状"}}]}}}}
+其他三种模式沿用相同顶层结构，并把前述专属字段放入 visual_plan。
 模型能力 {capabilities}
 场次及承接 {scene}
 可用资产 {assets}

@@ -198,6 +198,14 @@ def design_episode(agent, data, episode, script, prior):
             group = [by_id[k] for k in p["unit_ids"]]
             n,ep = len(segments)+1,episode["episode_number"]
             def validate_segment(seg):
+                if isinstance(seg, list) and len(seg) == 1:
+                    seg = seg[0]
+                if isinstance(seg, dict) and "shots" not in seg:
+                    nested = [v for v in seg.values() if isinstance(v,dict) and "shots" in v and "visual_plan" in v]
+                    if len(nested) == 1:
+                        seg = nested[0]
+                if not isinstance(seg, dict) or not isinstance(seg.get("shots"), list):
+                    raise ValueError("输出必须为带有非空 shots 数组的分镜对象，包含全部 unit_id")
                 for field in ("first_frame", "last_frame", "keyframes", "panels", "reading_order", "sources"):
                     if field in seg and field not in seg["visual_plan"]:
                         seg["visual_plan"][field] = seg.pop(field)
