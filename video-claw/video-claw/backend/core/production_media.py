@@ -57,7 +57,9 @@ def make_image(agent, data, client, row, category, template, evaluator, brief, s
                 row.update(saved)
         _draw(agent,data,client,row,category,template,evaluator,brief,sources,force,folder,state)
         versions = row.get("versions", [])
-        if row.get("selected") or len(versions) < 3:
+        budget = folder / "draw_budget.json"
+        attempts = json.loads(budget.read_text())["attempts"] if budget.exists() else len(versions)
+        if row.get("selected") or not versions or attempts < 3:
             return
         from models.vlm_client import VLM
         paths = [source["selected"] for source in sources]
@@ -121,8 +123,16 @@ def _draw(agent,data,client,row,category,template,evaluator,brief,sources,force,
         agent._check_cancel()
         prompt=render(category,template,style=style,brief=row.get("user_visual_prompt") or brief,sources=descriptions,feedback=feedback)
         save_record(budget_file,dict(attempts=attempt,limit=3))
-        file=client.generate_image(prompt=prompt,model=model,image_paths=paths or None,save_dir=str(folder),
-                                   session_id=sid,video_ratio=ratio,resolution="2K")[0]
+        try:
+            file=client.generate_image(prompt=prompt,model=model,image_paths=paths or None,save_dir=str(folder),
+                                       session_id=sid,video_ratio=ratio,resolution="2K")[0]
+        except Exception as exc:
+            error = str(exc)
+            if not any(token in error.lower() for token in ("timed out", "timeout", "connection reset", "connection aborted")):
+                raise
+            row.setdefault("failed_attempts", []).append(dict(attempt=attempt,error=error))
+            save_record(state,row)
+            continue
         if not Path(file).is_file():
             raise ValueError("生成图片不存在")
         review_prompt=render("character" if evaluator=="eval_asset" else "reference", evaluator,
