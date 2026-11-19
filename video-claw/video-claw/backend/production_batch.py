@@ -65,12 +65,25 @@ async def generate(args,key,folder):
     sid="bench_"+hashlib.sha256(str(folder.resolve()).encode()).hexdigest()[:20]
     models=dict(video_model=args.model,video_generation_mode="segment",enable_concurrency=False)
     data=dict(request) | models | {"session_id":sid,"_cache_production_steps":True,"image_budget_fallback":"best_available"}
+    data.update(non_graphic=entry["benchmark"]=="directorbench", video_workers=3)
     start=folder/"inputs.json"
     evidence=dict(case=entry,raw_request=request,overrides=models,session_id=sid,
                   frozen_files={p.name:digest(p) for p in (DEFAULT/"inputs"/key).glob("*.json")})
     if start.exists() and load(start)!=evidence:
         raise RuntimeError("Frozen run contract has changed")
     save_record(start,evidence)
+    video_folder = BACKEND / "code/result/video" / sid
+    started_video = video_folder.is_dir() and any(video_folder.glob("seg_*"))
+    # Pin policy once per case; paid video inputs already submitted keep their original contract.
+    rollout_file = folder / "production_settings.json"
+    if rollout_file.exists():
+        data["non_graphic"] = load(rollout_file)["non_graphic"]
+    else:
+        data["non_graphic"] = data["non_graphic"] and not started_video
+    save_record(rollout_file,dict(non_graphic=data["non_graphic"],video_workers=data["video_workers"],
+                                  legacy_storyboard=(folder/"storyboard.json").exists() and not any(
+                                      "spoken_line" in shot for ep in load(folder/"storyboard.json")["episodes"]
+                                      for seg in ep["segments"] for shot in seg["shots"])))
     artifacts={}
     stages=[("script_generation",ScriptWriterAgent),("character_design",CharacterDesignerAgent),
             ("storyboard",StoryboardAgent),("reference_generation",ReferenceGeneratorAgent),
@@ -78,8 +91,10 @@ async def generate(args,key,folder):
     for stage,Agent in stages:
         snapshot=folder/(stage+".json")
         if snapshot.exists():
-            artifacts[stage]=load(snapshot)
-            continue
+            saved = load(snapshot)
+            if stage != "reference_generation" or not data["non_graphic"] or saved.get("non_graphic_checked"):
+                artifacts[stage]=saved
+                continue
         save_record(folder/"status.json",dict(state="running",case=key,stage=stage,updated=now()))
         agent=Agent()
         print(now(),key,stage,flush=True)

@@ -176,7 +176,10 @@ def validated_ask(agent, data, template, validate, *, category="storyboard", **v
 def design_episode(agent, data, episode, script, prior):
     caps = capabilities(data)
     segments, checks = [], {}
+    visual_rule = render("storyboard","non_graphic") if data.get("non_graphic") else ""
     for scene in episode["scenes"]:
+        if visual_rule:
+            scene = dict(scene, visual_rule=visual_rule)
         _, units = agent._annotate_episode_script(scene["content"], script["characters"], script["settings"])
         if not units:
             raise ValueError(f"无法识别场次动作或台词 {scene['scene_id']}")
@@ -210,7 +213,12 @@ def design_episode(agent, data, episode, script, prior):
                     if field in seg and field not in seg["visual_plan"]:
                         seg["visual_plan"][field] = seg.pop(field)
                 for shot in seg["shots"]:
-                    shot["source_text"] = by_id[shot["unit_id"]]["text"]
+                    unit = by_id[shot["unit_id"]]
+                    shot["source_text"] = unit["text"]
+                    if visual_rule:
+                        dialogue = agent._dialogue_parts(unit["text"]) if unit["is_dialogue"] else None
+                        shot["spoken_line"] = (dialogue[0] + "：" + dialogue[2]) if dialogue else ""
+
                 durations = [float(shot["duration"]) for shot in seg["shots"]]
                 if not durations or any(not isfinite(d) or d <= 0 for d in durations):
                     raise ValueError("每个镜头必须有正数秒数")
@@ -233,7 +241,7 @@ def design_episode(agent, data, episode, script, prior):
                                 assets=assets,units=group,capabilities=caps,style=data.get("style",""))
             checks[seg["segment_id"]] = group,assets
             segments.append(seg)
-    review = ask(agent,data,"storyboard","staging_continuity",context={"prior":prior,"script":episode["content"],"segments":segments})
+    review = ask(agent,data,"storyboard","staging_continuity",context={"prior":prior,"script":episode["content"],"segments":segments,**({"visual_rule":visual_rule} if visual_rule else {})})
     issues = list(review["issues"])
     for patch in review["patches"]:
         path = patch["path"]

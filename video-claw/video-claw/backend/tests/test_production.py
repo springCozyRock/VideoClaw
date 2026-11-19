@@ -5,6 +5,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+from threading import Barrier, Lock
 from unittest import TestCase, mock
 from uuid import uuid4
 
@@ -46,6 +47,13 @@ class PipelineTest(TestCase):
         return result["payload"]
 
     def test_four_modes_through_agents_and_cut(self):
+        self.run_modes(False)
+
+    def test_three_concurrent_segments_and_non_graphic_handoff(self):
+        self.data.update(video_workers=3,non_graphic=True)
+        self.run_modes(True)
+
+    def run_modes(self, restricted):
         meta=dict(characters=[dict(name="乙",description="黑发",looks=[dict(name="红外套",description="红外套")])],
                   settings=[dict(name="钟表店",description="柜台在左")],props=[dict(name="信",description="密封")])
         assets=catalog(meta)
@@ -65,17 +73,27 @@ class PipelineTest(TestCase):
                       keyframes=[dict(unit_id=u["unit_id"],moment="交接后",visible_state="乙持信")],
                       panels=[dict(unit_id=u["unit_id"],visual_beat="乙在左侧")],reading_order="从左到右")
             return dict(generation_mode=MODES[index],visual_plan=plan,
-                        shots=[dict(unit_id=u["unit_id"],shot_type="近景",duration=2,content=u["text"])])
+                        shots=[dict(unit_id=u["unit_id"],shot_type="近景",duration=2,content="人物转向窗边" if restricted else u["text"])])
         submitted=[]
+        first_wave = Barrier(3)
+        lock = Lock()
         def generate(**params):
-            submitted.append(params)
+            with lock:
+                submitted.append(params)
+                ordinal = len(submitted)
+            if restricted and ordinal <= 3:
+                first_wave.wait(timeout=5)
+            if restricted:
+                self.assertNotIn("乙看向信封",params["prompt"])
             shutil.copyfile(self.fake_source,params["save_path"])
-        with mock.patch.object(ImageClient,"generate_image",side_effect=self.image),mock.patch.object(VLM,"query",return_value='{"is_acceptable":true}'),mock.patch("core.production.ask",side_effect=ask),mock.patch.object(VideoClient,"generate_video",side_effect=generate):
+        with mock.patch.object(ImageClient,"generate_image",side_effect=self.image),mock.patch.object(VLM,"query",return_value='{"is_acceptable":true,"allowed":true}'),mock.patch("core.production.ask",side_effect=ask),mock.patch.object(VideoClient,"generate_video",side_effect=generate):
             self.stage("character_design",CharacterDesignerAgent())
             self.stage("storyboard",StoryboardAgent())
             art=self.stage("reference_generation",ReferenceGeneratorAgent())
             clips=self.stage("video_generation",VideoDirectorAgent())["clips"]
             self.assertEqual(len(submitted),4)
+            submitted.sort(key=lambda r:Path(r["save_path"]).name)
+            self.assertEqual([c["index"] for c in clips],[1,2,3,4])
             self.assertIsNotNone(submitted[0]["last_image_path"])
             self.assertIsNone(submitted[2]["image_path"])
             self.assertEqual(len(submitted[2]["reference_image_paths"]),1)
@@ -93,3 +111,16 @@ class PipelineTest(TestCase):
                            "eval_frame","信封",[],force=True)
             self.assertEqual(draw.call_count,3)
             self.assertFalse(row["selected"])
+
+
+    def test_prohibited_candidates_never_selected_at_budget(self):
+        self.data.update(non_graphic=True,image_budget_fallback="best_available")
+        with mock.patch.object(ImageClient,"generate_image",side_effect=self.image) as draw, mock.patch.object(
+                VLM,"query",return_value='{"is_acceptable":true,"allowed":false}'):
+            for _ in range(2):
+                row=dict(id="screened",name="测试帧")
+                make_image(ReferenceGeneratorAgent(),self.data,ImageClient(),row,"reference","frame_visual",
+                           "eval_frame","目标画面",[])
+                self.assertFalse(row["selected"])
+            self.assertEqual(draw.call_count,3)
+            self.assertEqual(row["selection_reason"],"no_eligible_candidate")
