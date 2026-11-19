@@ -354,70 +354,50 @@ def videos(agent,data,iv):
     art=agent._session_artifacts(data)
     previous=prior_rows(art.get("video_generation",{}),("clips",))
     rows=art["reference_generation"]["scenes"]
-    jobs = [(ep["episode_number"],seg) for ep in art["storyboard"]["episodes"] for seg in ep["segments"]]
-    def render_one(job):
-        ep_n,seg = job
-        key=safe_key(seg["segment_id"])
-        clip=dict(previous.get(key,{}),id=key,episode=ep_n,index=seg["segment_number"],
-                  name=key,scene_id=seg["scene_id"],duration=seg["total_duration"])
-        folder=Path(agent._video_base(safe_key(data["session_id"])))
-        folder.mkdir(parents=True,exist_ok=True)
-        state=folder/(key+".json")
-        if state.is_file() and not clip.get("signature"):
-            clip.update(json.loads(state.read_text()))
-        selected=iv.get("selected_clips",{}).get(key)
-        if selected:
-            if selected not in clip["versions"]:
-                raise ValueError("未知视频版本")
-            clip["selected"]=selected
-        materials=[r for r in rows if r["segment_id"]==key]
-        prompt,params=video_request(seg,materials,data,clip.get("description"))
-        sig=signature([prompt,params,seg.get("observation_question")])
-        if key in iv.get("regenerate_clips",[]) or not clip.get("selected") or sig!=clip.get("signature"):
-            agent._check_cancel()
-            folder=Path(agent._video_base(data["session_id"]))
+    clips=[]
+    for ep in art["storyboard"]["episodes"]:
+        for seg in ep["segments"]:
+            key=safe_key(seg["segment_id"])
+            clip=dict(previous.get(key,{}),id=key,episode=ep["episode_number"],index=seg["segment_number"],
+                      name=key,scene_id=seg["scene_id"],duration=seg["total_duration"])
+            folder=Path(agent._video_base(safe_key(data["session_id"])))
             folder.mkdir(parents=True,exist_ok=True)
-            path=str(folder/f"{key}_{uuid4().hex}.mp4")
-            receipt=folder/(key+"_"+sig+".pending")
-            with receipt.open("x") as stream:
-                stream.write(path)
-            used,_,rewrite=agent._generate_video_with_doctor(VideoClient(),prompt=prompt,model=params["model"],
-                llm_model=data["llm_model"],context=dict(segment_id=key,mode=seg["generation_mode"]),
-                save_path=path,**{k:v for k,v in params.items() if k!="model"})
-            record=dict(segment_id=key,scene_id=seg["scene_id"],mode=seg["generation_mode"],params=params,
-                        original_prompt=prompt,submitted_prompt=used,rewrite=rewrite,
-                        materials=[dict(id=r["id"],role=r["role"],selected=r["selected"],brief=r["brief"]) for r in materials])
-            if seg.get("continuity_note") and seg.get("observation_question"):
-                try:
-                    record["observation"]=observe(agent,data,path,seg["total_duration"],seg["observation_question"])
-                except Exception as exc:
-                    record["observation"]=dict(visible=False,error=str(exc))
-            clip.setdefault("versions",[]).append(path)
-            clip.setdefault("records",{})[path]=record
-            clip.update(selected=path,signature=sig,status="done")
-            save_record(state,clip)
-            receipt.unlink()
-        clip.setdefault("description",timeline(seg))
-        agent._report_progress("视频生成",key,None,data={"asset_complete":dict(type="clips",**clip)})
-        return clip
-
-    count = min(3, max(1, int(data.get("video_workers",1))))
-    if count == 1:
-        clips = [render_one(job) for job in jobs]
-    else:
-        from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
-        from itertools import islice
-        clips = [None] * len(jobs)
-        remaining = iter(enumerate(jobs))
-        with ThreadPoolExecutor(max_workers=count) as pool:
-            pending = {pool.submit(render_one,job):i for i,job in islice(remaining,count)}
-            while pending:
-                done,_ = wait(pending,return_when=FIRST_COMPLETED)
-                for task in done:
-                    clips[pending.pop(task)] = task.result()
-                for _ in done:
-                    item = next(remaining,None)
-                    if item is not None:
-                        i,job = item
-                        pending[pool.submit(render_one,job)] = i
+            state=folder/(key+".json")
+            if state.is_file() and not clip.get("signature"):
+                clip.update(json.loads(state.read_text()))
+            selected=iv.get("selected_clips",{}).get(key)
+            if selected:
+                if selected not in clip["versions"]:
+                    raise ValueError("未知视频版本")
+                clip["selected"]=selected
+            materials=[r for r in rows if r["segment_id"]==key]
+            prompt,params=video_request(seg,materials,data,clip.get("description"))
+            sig=signature([prompt,params,seg.get("observation_question")])
+            if key in iv.get("regenerate_clips",[]) or not clip.get("selected") or sig!=clip.get("signature"):
+                agent._check_cancel()
+                folder=Path(agent._video_base(data["session_id"]))
+                folder.mkdir(parents=True,exist_ok=True)
+                path=str(folder/f"{key}_{uuid4().hex}.mp4")
+                receipt=folder/(key+"_"+sig+".pending")
+                with receipt.open("x") as stream:
+                    stream.write(path)
+                used,_,rewrite=agent._generate_video_with_doctor(VideoClient(),prompt=prompt,model=params["model"],
+                    llm_model=data["llm_model"],context=dict(segment_id=key,mode=seg["generation_mode"]),
+                    save_path=path,**{k:v for k,v in params.items() if k!="model"})
+                record=dict(segment_id=key,scene_id=seg["scene_id"],mode=seg["generation_mode"],params=params,
+                            original_prompt=prompt,submitted_prompt=used,rewrite=rewrite,
+                            materials=[dict(id=r["id"],role=r["role"],selected=r["selected"],brief=r["brief"]) for r in materials])
+                if seg.get("continuity_note") and seg.get("observation_question"):
+                    try:
+                        record["observation"]=observe(agent,data,path,seg["total_duration"],seg["observation_question"])
+                    except Exception as exc:
+                        record["observation"]=dict(visible=False,error=str(exc))
+                clip.setdefault("versions",[]).append(path)
+                clip.setdefault("records",{})[path]=record
+                clip.update(selected=path,signature=sig,status="done")
+                save_record(state,clip)
+                receipt.unlink()
+            clip.setdefault("description",timeline(seg))
+            clips.append(clip)
+            agent._report_progress("视频生成",key,None,data={"asset_complete":dict(type="clips",**clip)})
     return result(data,dict(clips=clips))

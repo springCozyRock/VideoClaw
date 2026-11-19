@@ -1,4 +1,4 @@
-"""Serial generation from verified upstream cases. Does not import benchmark judges."""
+"""Benchmark generation from verified upstream cases. Does not import benchmark judges."""
 import argparse
 import asyncio
 import collections
@@ -65,7 +65,7 @@ async def generate(args,key,folder):
     sid="bench_"+hashlib.sha256(str(folder.resolve()).encode()).hexdigest()[:20]
     models=dict(video_model=args.model,video_generation_mode="segment",enable_concurrency=False)
     data=dict(request) | models | {"session_id":sid,"_cache_production_steps":True,"image_budget_fallback":"best_available"}
-    data.update(non_graphic=entry["benchmark"]=="directorbench", video_workers=3)
+    data["non_graphic"] = entry["benchmark"] == "directorbench"
     start=folder/"inputs.json"
     evidence=dict(case=entry,raw_request=request,overrides=models,session_id=sid,
                   frozen_files={p.name:digest(p) for p in (DEFAULT/"inputs"/key).glob("*.json")})
@@ -80,7 +80,7 @@ async def generate(args,key,folder):
         data["non_graphic"] = load(rollout_file)["non_graphic"]
     else:
         data["non_graphic"] = data["non_graphic"] and not started_video
-    save_record(rollout_file,dict(non_graphic=data["non_graphic"],video_workers=data["video_workers"],
+    save_record(rollout_file,dict(non_graphic=data["non_graphic"],segment_workers=1,case_workers=args.case_workers,
                                   legacy_storyboard=(folder/"storyboard.json").exists() and not any(
                                       "spoken_line" in shot for ep in load(folder/"storyboard.json")["episodes"]
                                       for seg in ep["segments"] for shot in seg["shots"])))
@@ -233,6 +233,52 @@ def supervise(out, bench):
         time.sleep(900)
 
 
+def run_case(args,case):
+    folder=args.out/args.benchmark/case["key"]
+    folder.mkdir(parents=True,exist_ok=True)
+    status = folder / "status.json"
+    if status.exists():
+        previous = load(status)
+        if previous["state"] in ("complete", "provider_rejected"):
+            return
+        if "datainspectionfailed" in previous.get("error","").lower():
+            save_record(status,dict(previous,state="provider_rejected",case=case["key"],updated=now()))
+            return
+    try:
+        asyncio.run(generate(args,case["key"],folder))
+    except SelectionRequired as exc:
+        save_record(folder/"status.json",dict(state="needs_review",case=case["key"],updated=now(),error=str(exc)))
+        print(now(), case["key"], exc, flush=True)
+    except Exception as exc:
+        if "datainspectionfailed" in str(exc).lower():
+            save_record(status,dict(state="provider_rejected",case=case["key"],updated=now(),error=str(exc)))
+            print(now(), case["key"], "provider rejected this input", flush=True)
+            return
+        import traceback
+        traceback.print_exc()
+        save_record(folder/"status.json",dict(state="blocked",updated=now(),error=str(exc)))
+        # Stop systemic failures before submitting further paid cases.
+        raise
+
+def run_batch(args,cases):
+    from concurrent.futures import ProcessPoolExecutor, wait, FIRST_COMPLETED
+    from multiprocessing import get_context
+    from itertools import islice
+    if args.case_workers == 1:
+        for case in cases:
+            run_case(args,case)
+        return
+    # Linux workers inherit the parent's batch flock, including while draining in-flight work.
+    queue = iter(cases)
+    with ProcessPoolExecutor(max_workers=args.case_workers,mp_context=get_context("fork")) as pool:
+        pending = {pool.submit(run_case,args,case) for case in islice(queue,args.case_workers)}
+        while pending:
+            done,pending = wait(pending,return_when=FIRST_COMPLETED)
+            for future in done:
+                future.result()
+            pending.update(pool.submit(run_case,args,case) for case in islice(queue,len(done)))
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("benchmark",choices=("directorbench","msvbench"))
@@ -241,6 +287,7 @@ def main():
     parser.add_argument("--monitor",action="store_true",help="Read serial job status and verify output presence every 15 minutes")
     parser.add_argument("--wait-for-worker",action="store_true",help="Wait until the current serial worker exits naturally before continuing unfinished cases")
     parser.add_argument("--supervise",action="store_true",help="Recover unattended serial jobs after transient failures")
+    parser.add_argument("--case-workers",type=int,choices=(1,2,3),default=3,help="Maximum concurrent benchmark cases; each case renders segments serially")
     args=parser.parse_args()
     args.out=args.out.resolve()
     args.out.mkdir(parents=True,exist_ok=True)
@@ -253,34 +300,8 @@ def main():
     import fcntl
     lock=(args.out/(args.benchmark+".lock")).open("a")
     fcntl.flock(lock, fcntl.LOCK_EX if args.wait_for_worker else fcntl.LOCK_EX | fcntl.LOCK_NB)
-    for case in load(DEFAULT/"manifest.json")["cases"]:
-        if case["benchmark"]!=args.benchmark:
-            continue
-        folder=args.out/args.benchmark/case["key"]
-        folder.mkdir(parents=True,exist_ok=True)
-        status = folder / "status.json"
-        if status.exists():
-            previous = load(status)
-            if previous["state"] in ("complete", "provider_rejected"):
-                continue
-            if "datainspectionfailed" in previous.get("error","").lower():
-                save_record(status,dict(previous,state="provider_rejected",case=case["key"],updated=now()))
-                continue
-        try:
-            asyncio.run(generate(args,case["key"],folder))
-        except SelectionRequired as exc:
-            save_record(folder/"status.json",dict(state="needs_review",case=case["key"],updated=now(),error=str(exc)))
-            print(now(), case["key"], exc, flush=True)
-        except Exception as exc:
-            if "datainspectionfailed" in str(exc).lower():
-                save_record(status,dict(state="provider_rejected",case=case["key"],updated=now(),error=str(exc)))
-                print(now(), case["key"], "provider rejected this input", flush=True)
-                continue
-            import traceback
-            traceback.print_exc()
-            save_record(folder/"status.json",dict(state="blocked",updated=now(),error=str(exc)))
-            # Stop systemic failures before submitting further paid cases.
-            raise
+    cases = [c for c in load(DEFAULT/"manifest.json")["cases"] if c["benchmark"]==args.benchmark]
+    run_batch(args,cases)
 
 
 

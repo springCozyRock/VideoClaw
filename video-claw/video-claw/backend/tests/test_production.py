@@ -5,7 +5,6 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
-from threading import Barrier, Lock
 from unittest import TestCase, mock
 from uuid import uuid4
 
@@ -49,8 +48,8 @@ class PipelineTest(TestCase):
     def test_four_modes_through_agents_and_cut(self):
         self.run_modes(False)
 
-    def test_three_concurrent_segments_and_non_graphic_handoff(self):
-        self.data.update(video_workers=3,non_graphic=True)
+    def test_non_graphic_handoff(self):
+        self.data.update(non_graphic=True)
         self.run_modes(True)
 
     def run_modes(self, restricted):
@@ -75,14 +74,8 @@ class PipelineTest(TestCase):
             return dict(generation_mode=MODES[index],visual_plan=plan,
                         shots=[dict(unit_id=u["unit_id"],shot_type="近景",duration=2,content="人物转向窗边" if restricted else u["text"])])
         submitted=[]
-        first_wave = Barrier(3)
-        lock = Lock()
         def generate(**params):
-            with lock:
-                submitted.append(params)
-                ordinal = len(submitted)
-            if restricted and ordinal <= 3:
-                first_wave.wait(timeout=5)
+            submitted.append(params)
             if restricted:
                 self.assertNotIn("乙看向信封",params["prompt"])
             shutil.copyfile(self.fake_source,params["save_path"])
@@ -92,7 +85,6 @@ class PipelineTest(TestCase):
             art=self.stage("reference_generation",ReferenceGeneratorAgent())
             clips=self.stage("video_generation",VideoDirectorAgent())["clips"]
             self.assertEqual(len(submitted),4)
-            submitted.sort(key=lambda r:Path(r["save_path"]).name)
             self.assertEqual([c["index"] for c in clips],[1,2,3,4])
             self.assertIsNotNone(submitted[0]["last_image_path"])
             self.assertIsNone(submitted[2]["image_path"])
