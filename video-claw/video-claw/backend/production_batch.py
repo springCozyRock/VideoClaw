@@ -186,7 +186,7 @@ def supervise(out, bench):
                 return
             errors = []
             unresolved = []
-            transient = ("timed out","timeout","rate increased","throttl","429","manual selection required")
+            transient = ("timed out","timeout","rate increased","throttl","429","manual selection required","nameresolutionerror","temporary failure in name resolution","failed to resolve")
             for name, case_state in cases.items():
                 if case_state["state"] != "blocked":
                     continue
@@ -243,14 +243,24 @@ def main():
             continue
         folder=args.out/args.benchmark/case["key"]
         folder.mkdir(parents=True,exist_ok=True)
-        if (folder/"status.json").exists() and load(folder/"status.json")["state"]=="complete":
-            continue
+        status = folder / "status.json"
+        if status.exists():
+            previous = load(status)
+            if previous["state"] in ("complete", "provider_rejected"):
+                continue
+            if "datainspectionfailed" in previous.get("error","").lower():
+                save_record(status,dict(previous,state="provider_rejected",case=case["key"],updated=now()))
+                continue
         try:
             asyncio.run(generate(args,case["key"],folder))
         except SelectionRequired as exc:
             save_record(folder/"status.json",dict(state="needs_review",case=case["key"],updated=now(),error=str(exc)))
             print(now(), case["key"], exc, flush=True)
         except Exception as exc:
+            if "datainspectionfailed" in str(exc).lower():
+                save_record(status,dict(state="provider_rejected",case=case["key"],updated=now(),error=str(exc)))
+                print(now(), case["key"], "provider rejected this input", flush=True)
+                continue
             import traceback
             traceback.print_exc()
             save_record(folder/"status.json",dict(state="blocked",updated=now(),error=str(exc)))

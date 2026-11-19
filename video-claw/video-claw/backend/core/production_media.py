@@ -163,9 +163,9 @@ def _draw(agent,data,client,row,category,template,evaluator,brief,sources,force,
             save_record(state,row)
             return
         save_record(state,row)
-        feedback=review.get("suggested_fix","")
-        if not feedback:
+        if review.get("review_error"):
             return
+        feedback=review.get("suggested_fix") or review.get("issues") or brief
 
 
 def assets(agent,data,client,iv):
