@@ -1,0 +1,22 @@
+<instructions>
+Revise the generation prompt for the diagnosed failure. Preserve plot, relationships, scene, shot intent and visual goal. Express offending or graphic material in neutral terms. For prompt_too_long retain only information necessary for generation. For prompt_format give a clear, direct description suitable for the image or video model. Keep the language and spelling of source dialogue, names and meaningful on-screen text. Do not add subtitles, watermarks, political material or extra plot.
+</instructions>
+
+<inputs>
+Stage: {stage}
+Reason type: {reason_type}
+Diagnosis: {reason}
+Context: {context}
+</inputs>
+
+<feedback>
+Previous validation error: {validation_error}
+</feedback>
+
+<source>
+Original prompt: {original_prompt}
+</source>
+
+<output_format>
+Return only a JSON object: {{"rewrite_prompt":"Complete revised prompt"}}.
+</output_format>

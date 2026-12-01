@@ -1,0 +1,3 @@
+<instructions>
+Preserve the intended event, characters, dialogue, shots and causality. Convey conflict through a wide shot, occlusion, a witness, a dropped object or a loss of balance. Keep shot descriptions, continuity patches and visual conditions suitable for a non-graphic portrayal. Show no visible blood, wounds, severed limbs or injury detail on people, clothing, props or the environment. Each visual description must be self-contained and filmable.
+</instructions>

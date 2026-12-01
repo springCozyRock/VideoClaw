@@ -1,0 +1,13 @@
+<instructions>
+Show the key prop on its own against a simple background. Choose a view that clearly shows its silhouette, material, scale and story-specific markings.
+</instructions>
+
+<inputs>
+Project style: {style}
+Brief: {brief}
+Reference attachments and their purposes, in order: {sources}
+</inputs>
+
+<feedback>
+{feedback}
+</feedback>

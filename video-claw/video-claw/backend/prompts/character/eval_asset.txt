@@ -1,0 +1,22 @@
+<instructions>
+The final attached image is the candidate. Earlier images are its references.
+</instructions>
+
+<inputs>
+Brief: {brief}
+Reference purposes: {sources}
+Film style: {style}
+</inputs>
+
+<instructions>
+Check this deliverable against its specified use, views, identity, structure, fixed traits and changes. Identify visible discrepancies that would mislead later shots and set is_acceptable to false for any such conflict. For character assets, check the recognizable silhouette, head, face, torso and limbs, consistent identity across views, and evenly pure white background without gradients or contact shadows. For a character, first check species, body plan, stance and the ownership of distinctive features against the subject brief. Mark a conflicting design unacceptable even if its pattern, palette or rendering matches. For a location master, verify the requested occupancy, physical scale and viewpoint throughout the frame. Identify precisely where the image conflicts with its intended use.
+Compare linework or photographic texture, materials, coloring and shadows against the project style. Distinguish changes in scene lighting from changes of style. Respect the designated scope of each reference. Check species, looks and fixed landmarks wherever visible.
+</instructions>
+
+<output_format>
+Return only JSON. Give observable evidence in issues and a concrete correction in suggested_fix. Use an empty issues array if the image meets all requirements.
+</output_format>
+
+<example>
+{{"is_acceptable":false,"issues":["The requested visible contact is missing."],"suggested_fix":"Restore contact while keeping the camera position."}}
+</example>

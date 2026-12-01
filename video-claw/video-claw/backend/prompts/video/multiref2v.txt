@@ -1,0 +1,31 @@
+<instructions>
+Use the subject and location references according to their assigned roles and attachment order.
+</instructions>
+
+<references>
+[References and roles]
+{bindings}
+</references>
+
+<timeline>
+[Shot timeline]
+{timeline}
+</timeline>
+
+<instructions>
+For each character retain the assigned species, silhouette, face and look. Views on one character sheet show the same character. Follow the storyboard for action, expression and posture. Use location references for layout, entrances and fixtures, prop references for shape and markings. Apply each scripted change to the subject at the time indicated in the shot timeline. Leave incidental backgrounds, sheet layouts and unrelated subjects out. Across cuts retain relative positions, gaze and possession until the script changes them. Maintain the established cast and each subject’s assigned identity across shots.
+</instructions>
+
+<style>
+[Film style]
+{style}
+</style>
+
+<continuity>
+[Continuity]
+{continuity}
+</continuity>
+
+<instructions>
+Keep each spoken line verbatim, in its scripted language and with its original speaker. No subtitles or watermarks.
+</instructions>

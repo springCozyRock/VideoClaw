@@ -1,0 +1,125 @@
+"""Source-grounded dialogue shared by episode planning and video requests."""
+import json
+import re
+
+
+def narrative_text(source):
+    if source.startswith("[MSVBench shot "):
+        try:
+            text = json.loads(source.partition("] ")[2])["script"]["description"]
+        except (KeyError, ValueError, TypeError):
+            return ""
+        if isinstance(text,str):
+            return re.split(r"\b(?:Setting|Camera):", text, maxsplit=1)[0].strip()
+        return ""
+    return source
+
+
+# Match attributed quotations, leaving quoted signs and other visual text alone.
+_QUOTES = r"""(?:“([^”]+)”|「([^」]+)」|"([^"]+)"|(?<!\w)'(.+?)'(?!\w)|‘(.+?)’(?!\w))"""
+_CUE = r"(?:\b(?:says?|said|asks?|asked|whispers?|whispered|replies|replied|shouts?|shouted|cries|thinks?|recites?|sings?)\b|说道|说着|说出|说|问道|问|喊出|喊道|喊|吟诵|念道|答道|旁白|画外音|心想)"
+_PREFIX = re.compile(_CUE + r"[\s,:：，]*$", re.I)
+_SUFFIX = re.compile(r"^[\s,，]*" + _CUE, re.I)
+_QUOTED = re.compile(_QUOTES)
+_ATTRIBUTED = re.compile(_CUE + r"[\s,，:：]*" + _QUOTES, re.I)
+
+
+def quote_options(text):
+    return [next(g for g in match.groups() if g is not None) for match in _QUOTED.finditer(text)]
+
+
+def resolve_utterance(row, source):
+    options = quote_options(source)
+    index = row.get("quote_index")
+    if isinstance(index, str) and index.strip().isdigit():
+        index = int(index.strip())
+    if type(index) is int and 1 <= index <= len(options):
+        return options[index - 1]
+    words = row.get("text", "").strip()
+    if words and words in source:
+        return words
+    # Providers sometimes normalise punctuation. Restore the original verbatim.
+    def tokens(text):
+        return re.findall(r"\w+", text.casefold())
+    if words:
+        matches = [q for q in options if tokens(q) == tokens(words)]
+        if matches:
+            return matches[0]
+    raise ValueError(f"{row['unit_id']} could not match {row!r}. Use the source quote_index from {options}, or copy a contiguous unquoted utterance verbatim.")
+
+
+def attributed_words(text):
+    for m in _QUOTED.finditer(text):
+        if _PREFIX.search(text[:m.start()]) or _SUFFIX.match(text[m.end():]):
+            yield next(g for g in m.groups() if g is not None)
+
+
+def spoken_text(line):
+    parts = re.split(r"[:：]", line, maxsplit=1)
+    return parts[-1].lstrip() if len(parts) == 2 else line
+
+
+def speech_item(speaker, text, *, kind=None, direction=""):
+    """Recover explicitly labelled voice types on legacy or formatted script lines."""
+    label = (speaker + " " + direction).lower()
+    if kind is None:
+        if re.search(r"心声|心想|内心|thought|inner voice", label):
+            kind = "thought"
+        elif re.search(r"旁白|画外音|独白|voice[ -]?over|narrat", label):
+            kind = "narration"
+        else:
+            kind = "dialogue"
+    if kind not in {"dialogue", "thought", "narration"}:
+        raise ValueError("kind must be dialogue, thought or narration")
+    return dict(kind=kind, speaker=speaker.strip(), text=text, direction=direction)
+
+
+def render_speech(item, *, speaking_verb=False):
+    kind, speaker, words = item["kind"], item["speaker"], item["text"]
+    if kind == "thought":
+        label = "Inner voice (off-screen)" if speaker in {"心声", "Inner voice"} else f"{speaker} (inner voice, off-screen)"
+    elif kind == "narration":
+        label = "Narrator (off-screen)" if speaker in {"画外音", "旁白", "独白", "Narrator"} else f"{speaker} (voice-over)"
+    else:
+        label = speaker
+    direction = item.get("direction")
+    if direction and direction.casefold() not in {"旁白", "画外音", "心声", "独白", "voice-over", "narration", "thought"}:
+        label += f" ({direction})"
+    if speaking_verb and kind == "dialogue":
+        label += " says"
+    return f'{label}: “{words}”'
+
+
+
+def _remove_speech(content, spoken):
+    content = _ATTRIBUTED.sub("", content)
+    for line in spoken.splitlines():
+        words = spoken_text(line).strip('“”')
+        if not words:
+            continue
+        if re.search(r"[:：]", line):
+            content = content.replace(line, "")
+        # A complete standalone utterance can also have been pasted without a
+        # speaker label. Preserve quoted text integrated into the visual prose.
+        standalone = r"(^|(?<=[。！？!?\n])|(?<=\. ))[ \t]*"
+        utterance = r"""[“「"'‘]?""" + re.escape(words) + r"""[”」"'’]?"""
+        content = re.sub(standalone + utterance + r"(?=\s*$|\s*[。！？!?\n])", "", content, flags=re.M)
+    return content
+
+
+def visual_contains_speech(content, spoken):
+    return spoken is not None and _remove_speech(content, spoken) != content
+
+
+def clean_old_visual(content, spoken):
+    if not spoken:
+        return content
+    return _remove_speech(content, spoken).strip(" \n，：,:")
+
+
+def speech_seconds(words):
+    """Conservative feasibility estimate for ordinary speech, not a rendering rate."""
+    cjk = r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]"
+    syllables = len(re.findall(cjk,words))
+    tokens = re.findall(r"[^\W_]+(?:['’][^\W_]+)*",re.sub(cjk," ",words))
+    return syllables / 5.5 + len(tokens) / 3

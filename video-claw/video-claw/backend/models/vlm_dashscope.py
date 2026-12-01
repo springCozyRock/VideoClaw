@@ -50,6 +50,8 @@ class QwenVLClient:
                 {"text": text},
                 *({"image": p} for p in images)
             ]}]
+            if model == "qwen4-max":
+                parameters = {"temperature": 0.4, "max_tokens": 12000, **(parameters or {})}
             response = MultiModalConversation.call(
                 model=model,
                 messages=messages,

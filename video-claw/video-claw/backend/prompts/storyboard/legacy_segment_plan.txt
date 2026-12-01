@@ -1,0 +1,18 @@
+<instructions>
+Split episode {episode_number}, {episode_title}, into video segments using its action and dialogue. Each annotated unit has a duration and unit ID.
+Use one scene per segment. A character entering begins a new segment. Prefer 5 to 15 seconds, allowing a shorter segment at a mandatory scene or entry break; the renderer pads it to 5 seconds. Cover every action and dialogue unit exactly once, in order. Preserve location names.
+</instructions>
+
+<feedback>
+{retry_feedback}
+</feedback>
+
+<inputs>
+Cast: {asset_characters}
+Settings: {asset_settings}
+Annotated script: {annotated_script}
+</inputs>
+
+<output_format>
+Return only a JSON array with these fields: [{{"segment_number":1,"location":"Station","unit_ids":["U001","U002"]}}].
+</output_format>

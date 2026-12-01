@@ -1,0 +1,21 @@
+<instructions>
+Continue this series from the end of its last episode. Preserve continuity of setting, character and story, following the creator's direction. Use existing people and settings; introduce new ones where the continuation needs them. Use the language established by the series unless the creator requests otherwise. Honor separate dialogue and narration language requirements.
+</instructions>
+
+<inputs>
+Episodes so far: {episodes_text}
+Established characters: {chars_text}
+Settings: {settings_text}
+Creator's direction: {sequel_idea}
+</inputs>
+
+<instructions>
+Write {episodes_to_add} consecutive episodes beginning at {start_episode_num}.
+
+Each episode moves quickly through a rising conflict, confrontation or reversal to a strong cliffhanger. Use forceful physical actions and visible reactions at the climax. Use dialogue or voice-over to convey important information. Avoid relying on readable text on phones or notes. Write filmable physical actions and expressions. Omit changes of skin color, environment changes, visual effects and unfilmable thoughts.
+</instructions>
+
+<output_format>
+Use numbered episode headings and bold scene headings with the episode and scene numbers, time of day, interior/exterior and location. Follow each with a cast line and a blank line. Start each action line with <action>. Format dialogue as Speaker (delivery): spoken words. Localize the rendered headings and cast labels for the screenplay.
+Each episode runs one to two minutes with 25 to 30 action or dialogue lines. Return only the continuation as screenplay text.
+</output_format>

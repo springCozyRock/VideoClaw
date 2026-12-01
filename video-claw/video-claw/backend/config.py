@@ -57,14 +57,14 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         },
     },
     "models": {
-        "llm": "qwen3.5-plus",
-        "vlm": "qwen3.5-plus",
-        "image_it2i": "doubao-seedream-5-0-260128",
-        "image_t2i": "doubao-seedream-5-0-260128",
-        "video": "wan2.7-i2v",
-        "video_first_frame": "wan2.7-i2v",
-        "video_start_end": "wan2.7-i2v",
-        "video_reference": "wan2.7-r2v",
+        "llm": "qwen4-max",
+        "vlm": "qwen4-max",
+        "image_it2i": "wan2.7-image",
+        "image_t2i": "wan2.7-image",
+        "video": "wan3.0-video",
+        "video_first_frame": "wan3.0-video",
+        "video_start_end": "wan3.0-video",
+        "video_reference": "wan3.0-video",
     },
     "generation": {
         "style": "realistic",
@@ -157,6 +157,21 @@ def _coerce_config(data: Dict[str, Any]) -> Dict[str, Any]:
                 values[key] = "" if value is None else str(value)
 
     return clean
+
+
+def project_dashscope_key():
+    """Resolve the existing experimental runtime key without putting it in public config."""
+    import re
+    key = Config.DASHSCOPE_API_KEY or os.environ.get("DASHSCOPE_API_KEY")
+    if key:
+        return key
+    env_file = BASE_DIR.parents[2] / ".env"
+    if env_file.is_file():
+        for line in env_file.read_text().splitlines():
+            match = re.fullmatch(r"(?:export\s+)?DASHSCOPE_API_KEY=(.*)", line.strip())
+            if match:
+                return match[1].strip().strip("'\"")
+    return ""
 
 
 def _as_bool(value: Any) -> bool:
@@ -319,6 +334,11 @@ class Config:
         cls.VIDEO_GENERATION_MODE = _get(clean, "generation.video_generation_mode")
         cls.STYLE = _get(clean, "generation.style")
         return cls.as_dict()
+
+    @classmethod
+    def request_model_defaults(cls):
+        """Map the configured models to project request fields."""
+        return {f"{role}_model": model for role, model in cls.CONFIG["models"].items()}
 
     @classmethod
     def check_dirs(cls):

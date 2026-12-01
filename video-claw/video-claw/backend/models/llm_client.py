@@ -21,7 +21,7 @@ except ImportError:
     from llm_dashscope import QwenLLM
     from vlm_dashscope import QwenVLClient
 
-from config import Config
+from config import Config, project_dashscope_key
 
 logger = logging.getLogger(__name__)
 
@@ -91,7 +91,7 @@ class LLM:
             
         return text.translate(translation_table)
 
-    def query(self, prompt, image_urls=[], model="qwen3.6-max-preview", safe_content=True, task_id=None, web_search=False):
+    def query(self, prompt, image_urls=[], model=None, safe_content=True, task_id=None, web_search=False):
         """
         Query the LLM with a prompt and optional image URLs.
         Selects the backend (GPT or Gemini) based on the model name.
@@ -102,7 +102,7 @@ class LLM:
             prompt = self.full_to_half(prompt)
 
         if not model:
-            model = "qwen3.6-max-preview"
+            model = Config.LLM_MODEL
             
         if Config.PRINT_MODEL_INPUT:
             lines = [
@@ -128,9 +128,27 @@ class LLM:
         elif "gpt" in model_lower:
             # OpenAI series models
             result = self.gpt_client.query(prompt, image_urls=image_urls, model=model, web_search=web_search)
-        elif "kimi" in model_lower or "qwen3.6-plus" in model_lower or "qwen3.6-flash" in model_lower or "vl" in model_lower:
+        elif model_lower == "qwen4-max" or "kimi" in model_lower or "qwen3.6-plus" in model_lower or "qwen3.6-flash" in model_lower or "vl" in model_lower:
             # DashScope VLM models (using MultiModalConversation API)
             result = self.dashscope_vl_client.chat(text=prompt, images=image_urls, model=model, stream=False)
+        elif model_lower == "deepseek-v4.1-flash-1017":
+            from openai import OpenAI
+            import httpx
+            key = self._dashscope_api_key or project_dashscope_key()
+            if not key:
+                raise ValueError("请为百炼配置 DASHSCOPE_API_KEY")
+            base = (Config.DASHSCOPE_BASE_URL or "https://dashscope.aliyuncs.com/api/v1").rstrip("/")
+            if not base.endswith("/compatible-mode/v1"):
+                base = base.removesuffix("/api/v1") + "/compatible-mode/v1"
+            proxy = Config.provider_proxy("dashscope")
+            with OpenAI(api_key=key, base_url=base, timeout=120,
+                        http_client=httpx.Client(proxy=proxy) if proxy else None) as client:
+                response = client.chat.completions.create(
+                    model=model, messages=[{"role": "user", "content": prompt}],
+                    extra_body={"enable_thinking": False, **({"enable_search": True} if web_search else {})})
+            result = response.choices[0].message.content
+            if not result:
+                raise ValueError(f"模型 {model} 未返回正文")
         elif "deepseek-v3.2" in model_lower:
             # DeepSeek v3.2 (通过 DashScope Generation API)
             result = self.dashscope_client.query(prompt, image_urls=image_urls, model=model, web_search=web_search)

@@ -17,9 +17,9 @@ from .base_agent import AgentInterface
 
 logger = logging.getLogger(__name__)
 
-def _get_storyboard_prompt(name: str, lang: str = "zh") -> str:
-    from prompts.loader import load_prompt_with_fallback
-    return load_prompt_with_fallback("storyboard", "legacy_" + name, lang, "zh")
+def _get_storyboard_prompt(name: str) -> str:
+    from prompts.loader import load_prompt
+    return load_prompt("storyboard", "legacy_" + name)
 
 class StoryboardAgent(AgentInterface):
     def __init__(self):
@@ -28,7 +28,7 @@ class StoryboardAgent(AgentInterface):
     MIN_SHOT_DURATION = 2
     MIN_SEGMENT_DURATION = 5
     MAX_SEGMENT_DURATION = 15
-    OPENING_SHOT_TYPES = {"中景", "全景"}
+    OPENING_SHOT_TYPES = {"medium shot", "wide shot", "中景", "全景"}
 
     @staticmethod
     def _extract_json_array(text: str) -> Optional[List[dict]]:
@@ -75,7 +75,6 @@ class StoryboardAgent(AgentInterface):
         line = re.sub(r"^[-*•]\s*", "", line)
         line = re.sub(r"^<action>\s*", "", line, flags=re.I)
         line = re.sub(r"\s*</action>$", "", line, flags=re.I)
-        line = re.sub(r"\s+", " ", line)
         return line.strip()
 
     @staticmethod
@@ -142,6 +141,7 @@ class StoryboardAgent(AgentInterface):
         # **第1集-第1场 日 内 高二三班教室**
         # **1-1 夜 内 锐创科技办公室**
         header_patterns = [
+            r"^\d+\s*[-—_]\s*\d+\s+(day|night|morning|dusk|dawn|evening|afternoon)\s+(int\.?|ext\.?|interior|exterior)\s+(.+)$",
             r"^第\d+集\s*[-—]\s*第\d+场\s+(日|夜|晨|傍晚|深夜)\s+(内|外)\s+(.+)$",
             r"^\d+\s*[-—_]\s*\d+\s+(日|夜|晨|傍晚|深夜)\s+(内|外)\s+(.+)$",
         ]
@@ -166,6 +166,9 @@ class StoryboardAgent(AgentInterface):
                 "scene_space": scene_space,
                 "scene_context": clean,
             }
+        simple = re.match(r"^(?:\d+-\d+\s+·\s+|第\d+集[-—]第\d+场\s+)(.+)$", clean)
+        if simple:
+            return dict(location=simple[1], scene_time="", scene_space="", scene_context=clean)
         return None
 
     @classmethod
@@ -177,11 +180,16 @@ class StoryboardAgent(AgentInterface):
 
     @staticmethod
     def _is_metadata_line(line: str) -> bool:
-        return bool(re.match(r"^(?:剧本名称|时长|风格|类型|标题)[:：]", line))
+        return bool(re.match(r"^(?:Title|Duration|Style|Genre|剧本名称|时长|风格|类型|标题)[:：]", line, re.I))
 
     @staticmethod
     def _is_end_marker(line: str) -> bool:
         return bool(re.match(r"^[（(]?(?:第.+集\s*)?完[）)]?$|^\(?THE END\)?$", line.strip(), flags=re.I))
+
+    @staticmethod
+    def _is_cast_line(line: str, has_scene: bool) -> bool:
+        return bool(re.match(r"^(?:人物|角色|characters|cast)\s*[:：]", line, re.I)
+                    or (has_scene and re.fullmatch(r"\[[^\[\]]*\]", line)))
 
     @staticmethod
     def _dialogue_parts(line: str) -> Optional[Tuple[str, str, str]]:
@@ -195,7 +203,7 @@ class StoryboardAgent(AgentInterface):
         if not dialogue:
             return None
         # Avoid treating section labels as dialogue.
-        if speaker in {"人物", "场景", "画面", "镜头", "地点", "时间"}:
+        if speaker.casefold() in {"角色", "characters", "cast", "scene", "location", "time", "shot", "人物", "场景", "画面", "镜头", "地点", "时间"}:
             return None
         return speaker, tone, dialogue
 
@@ -216,7 +224,7 @@ class StoryboardAgent(AgentInterface):
         if character_names and not cls._match_characters(text, character_names):
             return False
         return bool(re.search(
-            r"(走进|走入|进入|进来|推门而入|推门进|冲进|闯进|踏进|来到|回到|走向(?:教室|办公室|会议室|厕所|房间|门口))",
+            r"\b(?:enters?|walks? in(?:to)?|steps? in(?:to)?|comes? in(?:to)?)\b|(走进|走入|进入|进来|推门而入|推门进|冲进|闯进|踏进|来到|回到|走向(?:教室|办公室|会议室|厕所|房间|门口))",
             text,
         ))
 
@@ -260,7 +268,7 @@ class StoryboardAgent(AgentInterface):
                 annotated_lines.append(cls._strip_markup(stripped))
                 continue
 
-            if re.match(r"^人物[:：]", line):
+            if cls._is_cast_line(line, scene_key):
                 scene_characters = cls._match_characters(line, character_names)
                 annotated_lines.append(line)
                 continue
@@ -301,7 +309,7 @@ class StoryboardAgent(AgentInterface):
                 "scene_context": current_scene_context,
                 "is_entry": cls._is_entry_action(line, character_names),
             })
-            annotated_lines.append(f"[{duration}秒][{unit_id}] {line}")
+            annotated_lines.append(f"[{duration}s][{unit_id}] {line}")
 
         return "\n".join(annotated_lines), units
 
@@ -349,27 +357,27 @@ class StoryboardAgent(AgentInterface):
 
         for seg in raw_plan:
             if not isinstance(seg, dict):
-                raise ValueError("片段规划包含非对象元素")
+                raise ValueError("Each segment must be an object")
             ids = cls._extract_plan_unit_ids(seg)
             if not ids:
-                raise ValueError("片段缺少 unit_ids")
+                raise ValueError("Missing unit_ids")
             for unit_id in ids:
                 if unit_id not in unit_by_id:
-                    raise ValueError(f"片段包含未知 unit_id: {unit_id}")
+                    raise ValueError(f"Unknown unit_id: {unit_id}")
                 if unit_id in flat_ids:
-                    raise ValueError(f"片段重复引用 unit_id: {unit_id}")
+                    raise ValueError(f"Duplicate unit_id: {unit_id}")
 
             items = [unit_by_id[unit_id] for unit_id in ids]
             scene_keys = {item.get("scene_key") for item in items}
             if len(scene_keys) > 1:
-                raise ValueError("片段跨场景，场景切换必须分片段")
+                raise ValueError("Start a new segment on each scene change")
             for idx, item in enumerate(items):
                 if item.get("is_entry") and idx != 0:
-                    raise ValueError(f"{item['unit_id']} 是入场动作，必须作为片段开头")
+                    raise ValueError(f"Entry action {item['unit_id']} must start a segment")
 
             duration = sum(int(item.get("duration") or 0) for item in items)
             if duration > cls.MAX_SEGMENT_DURATION:
-                raise ValueError(f"片段时长 {duration}s 超出上限 {cls.MAX_SEGMENT_DURATION}s")
+                raise ValueError(f"Segment duration {duration}s exceeds {cls.MAX_SEGMENT_DURATION}s")
 
             flat_ids.extend(ids)
             plans.append(cls._segment_plan_from_units(ep_n, len(plans) + 1, items))
@@ -377,7 +385,7 @@ class StoryboardAgent(AgentInterface):
         if flat_ids != source_ids:
             missing = [unit_id for unit_id in source_ids if unit_id not in flat_ids]
             extra = [unit_id for unit_id in flat_ids if unit_id not in source_ids]
-            raise ValueError(f"片段规划动作/台词缺漏或乱序，missing={missing}, extra={extra}")
+            raise ValueError(f"Units missing or out of order: missing={missing}, extra={extra}")
         return plans
 
     @classmethod
@@ -429,10 +437,10 @@ class StoryboardAgent(AgentInterface):
         settings: List[dict],
         retry_error: str = "",
     ) -> str:
-        template = _get_storyboard_prompt("segment_plan", "zh")
+        template = _get_storyboard_prompt("segment_plan")
         retry_feedback = ""
         if retry_error:
-            retry_feedback = f"上一次输出未通过校验，错误原因：{retry_error}\n请根据这个错误修正输出。"
+            retry_feedback = f"Previous validation error: {retry_error}\nCorrect the output accordingly."
         from prompts.loader import format_prompt
         return format_prompt(
             template,
@@ -456,10 +464,10 @@ class StoryboardAgent(AgentInterface):
         items_payload = cls._scene_item_payload(plan.get("items", []))
         segment_total = sum(int(item.get("duration") or 0) for item in plan.get("items", []))
         output_total = max(cls.MIN_SEGMENT_DURATION, segment_total)
-        template = _get_storyboard_prompt("segment_design", "zh")
+        template = _get_storyboard_prompt("segment_design")
         retry_feedback = ""
         if retry_error:
-            retry_feedback = f"上一次输出未通过校验，错误原因：{retry_error}\n请根据这个错误修正输出。"
+            retry_feedback = f"Previous validation error: {retry_error}\nCorrect the output accordingly."
         from prompts.loader import format_prompt
         return format_prompt(
             template,
@@ -508,7 +516,7 @@ class StoryboardAgent(AgentInterface):
                 extracted = self._extract_json_array(raw)
                 if extracted is not None:
                     return extracted
-                raise ValueError("模型输出不是 JSON 数组")
+                raise ValueError("Model output must be a JSON array")
             except Exception as exc:
                 last_error = exc
                 logger.warning("[Storyboard] %s attempt %d failed: %s", label, attempt + 1, exc)
@@ -546,7 +554,7 @@ class StoryboardAgent(AgentInterface):
                 extracted = self._extract_json_object(raw)
                 if extracted is not None:
                     return extracted
-                raise ValueError("模型输出不是 JSON 对象")
+                raise ValueError("Model output must be a JSON object")
             except Exception as exc:
                 last_error = exc
                 logger.warning("[Storyboard] %s attempt %d failed: %s", label, attempt + 1, exc)
@@ -555,17 +563,15 @@ class StoryboardAgent(AgentInterface):
 
     @classmethod
     def _normalize_shot_type(cls, value: Any, *, first: bool = False) -> str:
-        text = str(value or "")
-        if "全景" in text:
-            shot_type = "全景"
-        elif "中景" in text:
-            shot_type = "中景"
-        elif "近景" in text or "特写" in text:
-            shot_type = "近景"
+        text = str(value or "").casefold()
+        if "全景" in text or "wide" in text or "long shot" in text:
+            shot_type = "wide shot"
+        elif "近景" in text or "特写" in text or "close" in text:
+            shot_type = "close-up"
         else:
-            shot_type = "中景"
-        if first and shot_type not in cls.OPENING_SHOT_TYPES:
-            return "中景"
+            shot_type = "medium shot"
+        if first and shot_type == "close-up":
+            return "medium shot"
         return shot_type
 
     @classmethod
@@ -578,15 +584,15 @@ class StoryboardAgent(AgentInterface):
 
     @classmethod
     def _opening_camera_prefix(cls, shot_type: str, characters: List[str]) -> str:
-        subject = "、".join(characters) if characters else "片段中的所有人物"
-        return f"{shot_type}，平视机位，镜头同时拍到{subject}，站位：主要人物面向镜头或彼此成自然对话关系分布。"
+        subject = ", ".join(characters) if characters else "the full cast"
+        return f"{shot_type}, eye level. Frame {subject} together; establish positions and eyelines. "
 
     @classmethod
     def _normalize_segment_design(cls, ep_n: int, plan: dict, raw_design: dict) -> dict:
         items = plan.get("items", [])
         raw_shots = raw_design.get("shots") if isinstance(raw_design, dict) else None
         if not isinstance(raw_shots, list) or not raw_shots:
-            raise ValueError("片段设计缺少 shots")
+            raise ValueError("Missing shots array")
 
         by_id = {
             shot.get("unit_id"): shot
@@ -597,11 +603,11 @@ class StoryboardAgent(AgentInterface):
             missing = [item["unit_id"] for item in items if item["unit_id"] not in by_id]
             extra = [unit_id for unit_id in by_id if unit_id not in {item["unit_id"] for item in items}]
             if missing or extra:
-                raise ValueError(f"片段设计 unit_id 不匹配，missing={missing}, extra={extra}")
+                raise ValueError(f"Segment unit_id mismatch: missing={missing}, extra={extra}")
             ordered_raw = [by_id[item["unit_id"]] for item in items]
         else:
             if len(raw_shots) != len(items):
-                raise ValueError("片段设计 shots 数量与 items 不一致")
+                raise ValueError("shots and items must be the same length")
             ordered_raw = raw_shots
 
         durations = cls._shot_durations_for_plan(plan)
@@ -635,16 +641,16 @@ class StoryboardAgent(AgentInterface):
         shots: List[dict] = []
         for idx, item in enumerate(plan.get("items", [])):
             is_dialogue = bool(item.get("is_dialogue"))
-            speaker = item.get("speaker") or "角色"
-            shot_type = "中景" if idx == 0 or is_dialogue else "全景"
+            speaker = item.get("speaker") or "the speaker"
+            shot_type = "medium shot" if idx == 0 or is_dialogue else "wide shot"
             if idx == 0:
                 prefix = cls._opening_camera_prefix(shot_type, characters)
-                content = f"{prefix}人物朝向彼此或镜头侧前方。{item['text']}"
+                content = f"{prefix}They face each other or the near side of the camera. {item['text']}"
             elif is_dialogue:
-                content = f"{shot_type}，平视略侧机位拍摄{speaker}，人物面向对话对象。{item['text']}"
+                content = f"{shot_type}, eye-level three-quarter view of {speaker} facing the listener. {item['text']}"
             else:
-                subject = "、".join(item.get("characters") or characters) or "场景主体"
-                content = f"{shot_type}，平视跟拍{subject}，人物沿动作方向移动。{item['text']}"
+                subject = ", ".join(item.get("characters") or characters) or "the subject"
+                content = f"{shot_type}, eye-level tracking shot following {subject} in the direction of action. {item['text']}"
             shots.append({
                 "shot_number": idx + 1,
                 "shot_type": shot_type,
@@ -692,10 +698,10 @@ class StoryboardAgent(AgentInterface):
         segments: List[dict],
         retry_error: str = "",
     ) -> str:
-        template = _get_storyboard_prompt("staging_continuity", "zh")
+        template = _get_storyboard_prompt("staging_continuity")
         retry_feedback = ""
         if retry_error:
-            retry_feedback = f"上一次输出未通过校验，错误原因：{retry_error}\n请根据这个错误修正输出。"
+            retry_feedback = f"Previous validation error: {retry_error}\nCorrect the output accordingly."
         from prompts.loader import format_prompt
         return format_prompt(
             template,
@@ -709,7 +715,7 @@ class StoryboardAgent(AgentInterface):
     def _apply_staging_continuity_patches(segments: List[dict], review: dict) -> int:
         patches = review.get("patches") if isinstance(review, dict) else None
         if not isinstance(patches, list):
-            raise ValueError("站位连续性检查输出缺少 patches 数组")
+            raise ValueError("Missing patches array")
 
         segment_by_number = {
             int(seg.get("segment_number") or 0): seg
@@ -719,25 +725,25 @@ class StoryboardAgent(AgentInterface):
         updates: List[Tuple[dict, str]] = []
         for patch in patches:
             if not isinstance(patch, dict):
-                raise ValueError("站位连续性补丁包含非对象元素")
+                raise ValueError("Each patch must be an object")
             try:
                 segment_number = int(patch.get("segment_number"))
                 shot_number = int(patch.get("shot_number"))
             except (TypeError, ValueError):
-                raise ValueError(f"站位连续性补丁编号无效: {patch}")
+                raise ValueError(f"Invalid patch number: {patch}")
             content = str(patch.get("content") or "").strip()
             if not content:
-                raise ValueError(f"站位连续性补丁 content 为空: {patch}")
+                raise ValueError(f"Empty patch content: {patch}")
 
             seg = segment_by_number.get(segment_number)
             if not seg:
-                raise ValueError(f"站位连续性补丁引用未知片段: {segment_number}")
+                raise ValueError(f"Unknown segment in patch: {segment_number}")
             shot = next(
                 (item for item in seg.get("shots", []) if int(item.get("shot_number") or 0) == shot_number),
                 None,
             )
             if not shot:
-                raise ValueError(f"站位连续性补丁引用未知分镜: segment={segment_number}, shot={shot_number}")
+                raise ValueError(f"Unknown shot in patch: segment={segment_number}, shot={shot_number}")
             updates.append((shot, content))
 
         for shot, content in updates:
@@ -914,21 +920,21 @@ class StoryboardAgent(AgentInterface):
     @staticmethod
     def _infer_shot_type(text: str, is_dialogue: bool) -> str:
         if re.search(r"城市|办公室|窗外|全景|拉远|场景|夜景|两台电脑|屏幕并排", text):
-            return "全景"
+            return "wide shot"
         if re.search(r"特写|屏幕|手机|键盘|终端|报表|手指|代码|PASS|眼睛|嘴角|表情", text):
-            return "近景"
+            return "close-up"
         if is_dialogue:
-            return "中景"
-        return "中景"
+            return "medium shot"
+        return "medium shot"
 
     @classmethod
     def _normalize_first_shot_type(cls, shots: List[dict]) -> None:
         if not shots:
             return
         if shots[0].get("shot_type") not in cls.OPENING_SHOT_TYPES:
-            shots[0]["shot_type"] = "中景"
+            shots[0]["shot_type"] = "medium shot"
             content = shots[0].get("content", "")
-            shots[0]["content"] = re.sub(r"^(近景|过肩近景|特写|大特写)", "中景", content, count=1)
+            shots[0]["content"] = re.sub(r"^(近景|过肩近景|特写|大特写|close-up)", "medium shot", content, count=1)
 
     @classmethod
     def _ensure_segment_duration(cls, shots: List[dict]) -> int:
@@ -950,10 +956,10 @@ class StoryboardAgent(AgentInterface):
         tone: str = "",
     ) -> str:
         if is_dialogue:
-            tone_text = tone or "自然、贴合当下情绪"
-            return f"{shot_type}，镜头对准{speaker or '角色'}，呈现动作与表情变化。{speaker}说：“{line}”。音色：{tone_text}。"
-        subject = "、".join(characters) if characters else "场景主体"
-        return f"{shot_type}，镜头呈现{subject}。{line}"
+            tone_text = tone or "natural, appropriate to the moment"
+            return f"{shot_type} on {speaker or 'the speaker'}; show action and expression. {speaker} ({tone_text}): {line}"
+        subject = ", ".join(characters) if characters else "the subject"
+        return f"{shot_type} on {subject}. {line}"
 
     @classmethod
     def _segment_from_shots(
@@ -1023,7 +1029,7 @@ class StoryboardAgent(AgentInterface):
             line = cls._clean_script_line(raw_line)
             if not line or cls._is_metadata_line(line) or cls._is_end_marker(line):
                 continue
-            if re.match(r"^第?\d+集$", line):
+            if re.fullmatch(r"第?\d+集|episode\s+\d+", line, re.I):
                 continue
 
             header_parts = cls._parse_scene_header_parts(line, setting_names)
@@ -1039,7 +1045,7 @@ class StoryboardAgent(AgentInterface):
                     scene_characters = matched
                 continue
 
-            if re.match(r"^人物[:：]", line):
+            if cls._is_cast_line(line, scene_key):
                 scene_characters = cls._match_characters(line, character_names)
                 continue
 
@@ -1278,6 +1284,12 @@ class StoryboardAgent(AgentInterface):
         script_data = artifacts.get("script_generation", {})
         if not script_data: raise Exception("未找到剧本数据")
         
+        if input_data.get("video_generation_mode") == "segment":
+            from core.asset_plan import planned_script
+            plan = artifacts.get("character_design", {}).get("asset_plan")
+            if script_data.get("asset_planning_pending") and not plan:
+                raise ValueError("请先完成阶段 2 的资产规划")
+            script_data = planned_script(script_data, plan)
         episodes = script_data.get("episodes", [])
         if not episodes:
             raise Exception("剧本数据中不包含有效集数列表(episodes)")
@@ -1316,7 +1328,7 @@ class StoryboardAgent(AgentInterface):
             report_storyboard_note(f"正在处理第 {ep_n} 集分镜")
             if input_data.get("video_generation_mode") == "segment":
                 from core.production import design_episode
-                if not ep.get("scenes"):
+                if not ep.get("scenes") and not ep.get("paragraphs"):
                     raise ValueError("缺少场次结构，请先在逐段模式下准备剧本")
                 prior = next((e["content"] for e in episodes if e["episode_number"] == ep_n-1), "")
                 return await asyncio.to_thread(design_episode,self,input_data,ep,script_data,prior)

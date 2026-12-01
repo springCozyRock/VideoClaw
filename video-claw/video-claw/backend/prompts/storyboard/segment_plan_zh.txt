@@ -1,4 +1,0 @@
-把一个 Scene 划分成可生成的视频片段。模型及时长范围：{capabilities}。仅输出 JSON 数组，依次给 unit_ids、target_duration_s（合法整数秒）。完整顺序覆盖剧本单元，每个恰好一次；人物入场放在新段开头。估时考虑对白语速、同步发生的动作和必要反应时间，保持连续交接，避免为了凑秒而停顿。
-场次：{scene}
-单元：{units}
-若场次输入含 validation_error，按其中错误修正 previous_answer，返回完整合法 JSON。所有模式专属字段均位于 visual_plan 内。

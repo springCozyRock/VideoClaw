@@ -150,31 +150,24 @@ class VideoDirectorAgent(AgentInterface):
     # ─── 提示词组装 ───
 
     def _format_shot_section(self, segment: dict) -> str:
-        prompt = "分镜列表："
+        prompt = "Shot list:"
         shots = segment.get("shots", [])
         for i, shot in enumerate(shots, 1):
             dur = shot.get("duration", 5)
             content = shot.get("content", "").strip()
-            prompt += f"\n分镜{i}：[{dur}秒] {content}"
+            prompt += f"\nShot {i}: [{dur}s] {content}"
         return prompt
 
     @staticmethod
     def _extract_shot_section(prompt: str) -> str:
         text = (prompt or "").strip()
-        if not text:
-            return "分镜列表："
-        marker = "分镜列表："
-        alt_marker = "分镜列表:"
-        if marker in text:
-            text = text[text.index(marker):].strip()
-        elif alt_marker in text:
-            text = marker + text[text.index(alt_marker) + len(alt_marker):].strip()
-        else:
-            text = f"{marker}\n{text}"
-        no_caption_marker = "\n不要生成字幕或水印"
-        if no_caption_marker in text:
-            text = text[:text.index(no_caption_marker)].rstrip()
-        return text
+        for marker in ("Shot list:", "分镜列表：", "分镜列表:"):
+            if marker in text:
+                text = text.partition(marker)[2].strip()
+                break
+        for trailer in ("\n</timeline>", "\nNo subtitles or watermarks", "\n不要生成字幕或水印"):
+            text = text.partition(trailer)[0].rstrip()
+        return ("Shot list:\n" + text).rstrip()
 
     def _display_prompt(self, segment: dict, video_data: Optional[dict] = None) -> str:
         """前端只展示可编辑的分镜列表；风格和人物信息在调用视频模型前即时拼接。"""
@@ -185,7 +178,7 @@ class VideoDirectorAgent(AgentInterface):
     def _build_character_section(self, segment: dict, character_artifact: Optional[dict]) -> str:
         characters = character_artifact.get("characters", []) if isinstance(character_artifact, dict) else []
         if not characters:
-            return "人物列表：无"
+            return "Characters: none"
 
         character_map = self._build_name_asset_map(characters)
         selected_assets = []
@@ -203,11 +196,11 @@ class VideoDirectorAgent(AgentInterface):
             name = str(asset.get("name") or asset.get("id") or "").strip()
             desc = str(asset.get("description") or "").strip()
             if name and desc:
-                lines.append(f"- {name}：{desc}")
+                lines.append(f"- {name}: {desc}")
             elif name:
                 lines.append(f"- {name}")
 
-        return "人物列表：\n" + "\n".join(lines) if lines else "人物列表：无"
+        return "Characters:\n" + "\n".join(lines) if lines else "Characters: none"
 
     def _assemble_prompt(self, segment: dict, style_prompt: str,
                          character_artifact: Optional[dict] = None,
@@ -226,10 +219,10 @@ class VideoDirectorAgent(AgentInterface):
             shot_section = self._format_shot_section(segment)
 
         return (
-            f"风格控制：{style_prompt}\n"
-            f"{self._build_character_section(segment, character_artifact)}\n"
-            f"{shot_section}\n"
-            "不要生成字幕或水印"
+            f"<style>\nVisual style: {style_prompt}\n</style>\n\n"
+            f"<references>\n{self._build_character_section(segment, character_artifact)}\n</references>\n\n"
+            f"<timeline>\n{shot_section}\n</timeline>\n\n"
+            "<instructions>\nNo subtitles or watermarks.\n</instructions>"
         )
 
     def _get_style_keywords(self, session_data: dict) -> str:

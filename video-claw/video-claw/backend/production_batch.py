@@ -12,8 +12,9 @@ import shutil
 import subprocess
 import time
 
+from config import settings, project_dashscope_key
 from benchmark_case import DEFAULT, ROOT, BACKEND
-from core.benchmark_inputs import verified_case, load, digest, import_msv
+from core.benchmark_inputs import verified_case, load, digest, import_msv, episode_timing
 from core.production_media import save_record
 from core.production import MODELS
 
@@ -28,17 +29,9 @@ def now():
 
 def credentials():
     from config import Config, settings
+    settings.DASHSCOPE_API_KEY = project_dashscope_key()
     if not settings.DASHSCOPE_API_KEY:
-        key=os.environ.get("DASHSCOPE_API_KEY","")
-        if not key:
-            for line in (ROOT/".env").read_text().splitlines():
-                match=re.match(r"^(?:export )?DASHSCOPE_API_KEY=(.*)$",line.strip())
-                if match:
-                    key=match[1].strip().strip("'\\\"")
-                    break
-        if not key:
-            raise RuntimeError("Project DashScope key not configured")
-        settings.DASHSCOPE_API_KEY=key
+        raise RuntimeError("Project DashScope key not configured")
     Config.DASHSCOPE_API_KEY = settings.DASHSCOPE_API_KEY
     os.environ["DASHSCOPE_API_KEY"] = settings.DASHSCOPE_API_KEY
 
@@ -64,23 +57,35 @@ async def generate(args,key,folder):
     entry,canonical,request,intervention=verified_case(DEFAULT,key)
     sid="bench_"+hashlib.sha256(str(folder.resolve()).encode()).hexdigest()[:20]
     models=dict(video_model=args.model,video_generation_mode="segment",enable_concurrency=False)
-    data=dict(request) | models | {"session_id":sid,"_cache_production_steps":True,"image_budget_fallback":"best_available"}
+    start = folder / "inputs.json"
+    saved = load(start) if start.exists() else None
+    override = getattr(args, "llm_model", None)
+    if saved is None:
+        models = settings.request_model_defaults() | models
+        models["llm_model"] = override or settings.LLM_MODEL
+    elif "llm_model" in saved["overrides"]:
+        models = saved["overrides"] | models
+        models["llm_model"] = override or saved["overrides"]["llm_model"]
+    elif override and override != saved["raw_request"].get("llm_model"):
+        raise ValueError("请选择新输出目录以更改已固定的实验 LLM")
+    data=dict(request) | models | episode_timing(canonical) | {"session_id":sid,"_cache_production_steps":True,"image_budget_fallback":"best_available"}
     data["non_graphic"] = entry["benchmark"] == "directorbench"
-    start=folder/"inputs.json"
     evidence=dict(case=entry,raw_request=request,overrides=models,session_id=sid,
                   frozen_files={p.name:digest(p) for p in (DEFAULT/"inputs"/key).glob("*.json")})
-    if start.exists() and load(start)!=evidence:
+    if saved is not None and saved!=evidence:
         raise RuntimeError("Frozen run contract has changed")
     save_record(start,evidence)
     video_folder = BACKEND / "code/result/video" / sid
     started_video = video_folder.is_dir() and any(video_folder.glob("seg_*"))
     # Pin policy once per case; paid video inputs already submitted keep their original contract.
     rollout_file = folder / "production_settings.json"
+    data["msv_shot_cast"] = getattr(args, "msv_shot_cast", True) and saved is None
     if rollout_file.exists():
+        data["msv_shot_cast"] = load(rollout_file).get("msv_shot_cast", False)
         data["non_graphic"] = load(rollout_file)["non_graphic"]
     else:
         data["non_graphic"] = data["non_graphic"] and not started_video
-    save_record(rollout_file,dict(non_graphic=data["non_graphic"],segment_workers=1,case_workers=args.case_workers,
+    save_record(rollout_file,dict(non_graphic=data["non_graphic"],msv_shot_cast=data["msv_shot_cast"],segment_workers=1,case_workers=args.case_workers,
                                   legacy_storyboard=(folder/"storyboard.json").exists() and not any(
                                       "spoken_line" in shot for ep in load(folder/"storyboard.json")["episodes"]
                                       for seg in ep["segments"] for shot in seg["shots"])))
@@ -105,13 +110,12 @@ async def generate(args,key,folder):
         if stage=="script_generation" and intervention:
             script=import_msv(intervention["modifications"]["modified_script"],canonical)
             for look in script["asset_catalog"].values():
-                if "reference_file" not in look:
-                    continue
-                source=Path(look["reference_file"])
-                target=BACKEND/"code/result/image"/sid/"Assets/characters"/(look["entity_id"]+source.suffix)
-                target.parent.mkdir(parents=True,exist_ok=True)
-                shutil.copyfile(source,target)
-                look["reference_file"]=str(target)
+                for ref in look.get("source_refs", []):
+                    source = Path(ref["path"])
+                    target = BACKEND / "code/result/image" / sid / "sources" / (ref["sha256"] + source.suffix)
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(source, target)
+                    ref["path"] = str(target)
             iv={"modified_script":script}
         response=await agent.process(dict(data,_session_meta=data,_session_artifacts=artifacts),iv)
         if not response.get("stage_completed"):
@@ -180,7 +184,7 @@ def monitor(out, bench):
         time.sleep(900)
 
 
-def supervise(out, bench):
+def supervise(out, bench, llm_model=None):
     """Resume after a recoverable stop. The production worker owns the serial lock."""
     import fcntl
     import sys
@@ -228,7 +232,8 @@ def supervise(out, bench):
             else:
                 save_record(statefile,dict(state="resuming",complete=complete,attempt=attempt+1,updated=now()))
                 with (out / (bench + ".log")).open("a") as log:
-                    subprocess.run([sys.executable,"-u",str(Path(__file__).resolve()),bench,"--out",str(out)],
+                    subprocess.run([sys.executable,"-u",str(Path(__file__).resolve()),bench,"--out",str(out),
+                                    *(["--llm-model",llm_model] if llm_model else [])],
                                    cwd=BACKEND,stdout=log,stderr=subprocess.STDOUT)
         time.sleep(900)
 
@@ -283,6 +288,7 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("benchmark",choices=("directorbench","msvbench"))
     parser.add_argument("--out",type=Path,required=True)
+    parser.add_argument("--llm-model", help="Override text LLM for a new run")
     parser.add_argument("--model",choices=MODELS,default="wan3.0-video")
     parser.add_argument("--monitor",action="store_true",help="Read serial job status and verify output presence every 15 minutes")
     parser.add_argument("--wait-for-worker",action="store_true",help="Wait until the current serial worker exits naturally before continuing unfinished cases")
@@ -293,7 +299,7 @@ def main():
     args.out.mkdir(parents=True,exist_ok=True)
     os.chdir(BACKEND)
     if args.supervise:
-        return supervise(args.out,args.benchmark)
+        return supervise(args.out,args.benchmark,args.llm_model)
     if args.monitor:
         return monitor(args.out, args.benchmark)
     credentials()

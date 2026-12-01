@@ -1,6 +1,0 @@
-按各图指定的职责保持实体、造型与环境一致。
-{bindings}
-{timeline}
-风格：{style}
-{continuity}
-保留原台词与说话人。无字幕、无水印。

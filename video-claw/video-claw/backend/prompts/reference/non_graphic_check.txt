@@ -1,0 +1,3 @@
+<instructions>
+Inspect the visible image, checking each panel individually in a grid. Visible blood on a subject, clothing, a prop or the environment, exposed wounds, severed limbs, or graphic traumatic injury are grounds for rejection. Identify ordinary red objects from their context. Return only a JSON object with allowed (boolean, false when visibility is insufficient) and evidence (specific region or panel).
+</instructions>

@@ -68,8 +68,9 @@ async def run(task_id: str, params: dict) -> tuple[dict, list[dict]]:
         logger.info("Generating digital-human script from title: %s", goods_title)
         goods_text = await run_blocking(
             llm.query,
-            f"请为商品“{goods_title}”写一段适合数字人口播短视频的中文推广文案。要求自然、有吸引力，控制在80字以内，只输出文案正文。",
+            f"<instructions>\nWrite a brief, natural and engaging spoken promotion for this product: {goods_title}. Use the requested language, otherwise the language of the product brief. Aim for the spoken length of up to 80 Chinese characters. Return only the script.\n</instructions>",
             model=llm_model,
+            safe_content=False,
         )
     goods_text = goods_text.strip()
     if not goods_title.strip():
@@ -77,8 +78,9 @@ async def run(task_id: str, params: dict) -> tuple[dict, list[dict]]:
         logger.info("Generating digital-human title from script: task_id=%s", task_id)
         goods_title = await run_blocking(
             llm.query,
-            f"为下面的数字人口播文案生成一个简短中文标题，只输出标题：\n{goods_text}",
+            f"<instructions>\nWrite a short title in the language of this presenter script. Return only the title:\n</instructions>\n\n<source>\n{goods_text}\n</source>",
             model=llm_model,
+            safe_content=False,
         )
         goods_title = goods_title.strip().splitlines()[0]
     logger.info("Digital-human script ready: task_id=%s chars=%d", task_id, len(goods_text))
@@ -93,10 +95,10 @@ async def run(task_id: str, params: dict) -> tuple[dict, list[dict]]:
         update_task(task_id, progress=30, message="Generating digital-human reference image")
         logger.info("Generating digital-human reference image: model=%s refs=%d", image_model, len(reference_images))
         image_prompt = (
-            f"Create a polished vertical digital-human product promotion image. "
+            f"<instructions>\nCreate a polished vertical digital-human product promotion image. "
             f"Use reference image 1 as the presenter and reference image 2 as the product. "
-            f"Make the scene commercial, clean, and suitable for a spoken short video. "
-            f"Script: {goods_text}"
+            f"Make the scene commercial, clean, and suitable for a spoken short video.\n</instructions>\n\n"
+            f"<source>\nScript: {goods_text}\n</source>"
         )
         generated_image = await run_blocking(
             generate_image_api,
@@ -186,14 +188,14 @@ async def run(task_id: str, params: dict) -> tuple[dict, list[dict]]:
         f"{audio_duration:.2f}s" if audio_duration else "unknown",
     )
 
-    subject_prompt = "参考图中的人物面对镜头自然口播。"
+    subject_prompt = "The presenter in the reference image speaks naturally to camera."
     if mode == "digital":
-        subject_prompt += "结合商品信息，生成竖屏商业口播视频。"
+        subject_prompt += " Use the product details in a vertical promotional video."
     segment_videos = []
     tail_frame = None
     for idx, segment_audio_path in enumerate(audio_segments, 1):
         segment_text = audio_segment_texts[idx - 1] if idx - 1 < len(audio_segment_texts) else goods_text
-        prompt = f"{subject_prompt} 口播文案：{segment_text}"
+        prompt = f"<instructions>\n{subject_prompt}\n</instructions>\n\n<source>\nSpoken script: {segment_text}\n</source>"
         progress = 65 + int(25 * idx / max(len(audio_segments), 1))
         update_task(
             task_id,

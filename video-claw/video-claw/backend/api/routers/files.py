@@ -1,3 +1,5 @@
+from pathlib import Path
+from uuid import uuid4
 import logging
 import os
 import shutil
@@ -59,7 +61,7 @@ async def upload_file(file: UploadFile = File(...)):
 async def upload_media(file: UploadFile = File(...)):
     allowed_exts = [
         ".jpg", ".jpeg", ".png", ".webp", ".bmp",
-        ".mp4", ".mov", ".avi", ".mkv", ".webm",
+        ".wav", ".mp4", ".mov", ".avi", ".mkv", ".webm",
     ]
     filename = file.filename or "upload"
     ext = os.path.splitext(filename)[1].lower()
@@ -67,7 +69,7 @@ async def upload_media(file: UploadFile = File(...)):
         raise HTTPException(status_code=400, detail=f"仅支持 {', '.join(allowed_exts)} 格式的媒体文件")
 
     os.makedirs(settings.TEMP_DIR, exist_ok=True)
-    safe_filename = f"{int(time.time())}_{filename}"
+    safe_filename = f"{uuid4().hex}_{Path(filename).name}"
     file_path = os.path.join(settings.TEMP_DIR, safe_filename)
     try:
         with open(file_path, "wb") as buffer:

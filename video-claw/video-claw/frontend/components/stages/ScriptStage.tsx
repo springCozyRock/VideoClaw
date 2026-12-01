@@ -372,10 +372,42 @@ export default function ScriptStage({ state, sessionId, onConfirm, onIntervene, 
     }
   };
 
+  if (data.phase === 'story_plan') {
+    return (
+      <section className="h-full overflow-y-auto p-6">
+        <h2 className="text-lg font-semibold">{data.title} · 分集方案</h2>
+        <ol className="my-4 space-y-3">
+          {data.episode_plan.map((ep: {episode_number: number; act_title: string; summary: string; source_start: number; source_end: number}) => (
+            <li key={ep.episode_number} className="rounded border p-3">
+              <strong>第 {ep.episode_number} 集 · {ep.act_title}</strong>
+              <button type="button" disabled={isRunning}
+                onClick={() => onIntervene({action: 'adapt_story', episode_number: ep.episode_number})}
+                className="ml-3 rounded border px-2 py-1 text-sm disabled:opacity-50">
+                只制作本集
+              </button>
+              <p className="text-sm text-gray-600">{ep.summary}</p>
+              <small>原文第 {ep.source_start + 1}–{ep.source_end} 字符</small>
+            </li>
+          ))}
+        </ol>
+        <button disabled={isRunning} onClick={() => onIntervene({action: 'adapt_story'})}
+          className="rounded bg-purple-600 px-4 py-2 text-white disabled:opacity-50">
+          {isRunning ? '正在处理…' : '按此分集生成剧本'}
+        </button>
+      </section>
+    );
+  }
+
   return (
     <div className="flex h-full min-w-0 flex-col">
       <div className="flex-1 min-w-0 overflow-y-auto p-4 sm:p-6">
 
+        {data.episode_plan?.filter((ep: ScriptEpisode) => !data.episodes?.some(done =>
+          done.episode_number === ep.episode_number)).map((ep: ScriptEpisode) =>
+          <button type="button" key={ep.episode_number} disabled={isRunning} className="mr-2 rounded border px-2 py-1 text-sm"
+            onClick={() => onIntervene({action:'adapt_story',episode_number:ep.episode_number})}>
+            编写第 {ep.episode_number} 集 · {ep.act_title}
+          </button>)}
         {/* 标题栏 */}
         <div className="flex flex-wrap items-center justify-between gap-3 mb-1">
           <h2 className="text-lg font-semibold text-gray-800">剧本生成</h2>

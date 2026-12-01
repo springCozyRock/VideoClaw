@@ -1,0 +1,31 @@
+<instructions>
+Film a full-frame video using the supplied storyboard grid. Unfold the panels in their assigned reading order.
+</instructions>
+
+<references>
+[Panel order and events]
+{bindings}
+</references>
+
+<timeline>
+[Shot timeline]
+{timeline}
+</timeline>
+
+<instructions>
+Use the panels to identify subjects, spatial relationships, composition and event order. Use the timeline for performance, camera movement, duration and cuts. Successive panels within a shot are phases of one continuous action. At a cut match direction and gaze. Use the whole frame for the scene, leaving grid lines, margins, numbers, arrows and captions out of the finished video.
+</instructions>
+
+<style>
+[Film style]
+{style}
+</style>
+
+<continuity>
+[Continuity]
+{continuity}
+</continuity>
+
+<instructions>
+Keep each spoken line verbatim, in its scripted language and with its original speaker. No subtitles or watermarks.
+</instructions>

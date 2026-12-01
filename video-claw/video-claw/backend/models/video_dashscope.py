@@ -127,6 +127,7 @@ class DashscopeVideoClient:
         watermark: bool = False,
         seed: Optional[int] = None,
         audio: Optional[bool] = None,
+        reference_audio_paths: Optional[list[str]] = None,
     ) -> str:
         """
         图生视频：提交任务 → 等待完成 → 下载到本地
@@ -186,9 +187,18 @@ class DashscopeVideoClient:
             else:
                 media = self._build_media(image_path=image_path,last_image_path=last_image_path,
                                            first_clip_path=None,audio_path=None)
+            voices = reference_audio_paths or ([reference_audio_path] if reference_audio_path else [])
+            if reference_video_paths:
+                if image_path or last_image_path or len(reference_video_paths) > 5:
+                    raise ValueError("Wan 3.0 video references require reference mode and at most five videos")
+                media.extend({"type": "reference_video", "url": self._to_media_url(path)} for path in reference_video_paths)
+            if voices:
+                if image_path or last_image_path or len(voices) > 5:
+                    raise ValueError("Wan 3.0 voice samples require reference mode and at most five audio files")
+                media.extend({"type": "reference_audio", "url": self._to_media_url(path)} for path in voices)
             kwargs = dict(api_key=self.api_key,model=model,prompt=prompt,media=media,duration=duration,
                           resolution=resolution or "720P",ratio=video_ratio,watermark=watermark)
-            rsp = self._with_network_retry("submit task", lambda: VideoSynthesis.call(**kwargs))
+            rsp = self._with_network_retry("submit task", lambda: VideoSynthesis.async_call(**kwargs))
         elif self._is_reference_to_video_model(model):
             media = self._build_reference_to_video_media(
                 image_path=image_path,
@@ -339,6 +349,10 @@ class DashscopeVideoClient:
                     f"task_status={task_status}"
                 )
 
+            from core.harness_hooks import receipt_listener
+            listener = receipt_listener()
+            if listener is not None:
+                listener(task_id)
             logger.info(f"DashscopeVideoClient: 任务已提交 task_id={task_id}, status={task_status}; 等待生成完成...")
             rsp = self._with_network_retry(
                 f"wait task {task_id}",

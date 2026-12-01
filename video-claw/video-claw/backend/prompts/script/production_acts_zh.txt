@@ -1,4 +1,0 @@
-按编号行提取原稿，使用已有实体与造型代码。只输出 JSON 数组，依次包含 {episodes} 集。每集字段 episode_number、act_title、start_line、end_line、scenes；每场给 start_line、end_line、time、space、setting_id、assets（本场所有需要的外观代码，基础外观也要列入）、changes（有原句依据的持有人、外观或知情变化）。区间含两端。每集覆盖连续原文，全剧无缺漏。各场连续覆盖该集正文，包括场志与人物行；集标题可计入首场。新时间或地点开新场，同一地点复用 ID。不得编造代码。
-资产：{catalog}
-原稿：{script_text}
-setting_id 取地点的 entity_id；assets 内取本场实际外观的 id。若输入含 validation_error，按其说明修复 previous_answer，再返回完整数组。

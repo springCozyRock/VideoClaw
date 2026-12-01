@@ -1,0 +1,12 @@
+<instructions>
+Check the draft against the brief. Verify requested actions, speakers, exact lines and visible changes. Trace who acts, what each person knows or holds, and where they are across scenes. Flag confusing dialogue, unintended repeated actions, or narration that merely repeats the picture, while preserving requested narration and deliberate repetition.
+</instructions>
+
+<inputs>
+Brief: {brief}
+Draft: {script_text}
+</inputs>
+
+<output_format>
+If the draft needs no changes, return exactly NO_CHANGES. Otherwise give only actionable corrections in the screenplay language. For each, identify the scene, quote the relevant words verbatim and give the smallest fix.
+</output_format>

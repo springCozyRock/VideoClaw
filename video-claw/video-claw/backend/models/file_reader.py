@@ -109,9 +109,9 @@ class FileReader:
             return ""
             
         return (
-            f"\n--- [上传的文件内容开始] ---\n"
-            f"文件名: {filename}\n"
-            f"内容如下:\n"
+            f"\n--- [Uploaded document] ---\n"
+            f"Filename: {filename}\n"
+            f"Contents:\n"
             f"{content}\n"
-            f"--- [上传的文件内容结束] ---\n"
+            f"--- [End of uploaded document] ---\n"
         )

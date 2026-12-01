@@ -72,6 +72,10 @@ class SeedanceVideoClient:
         task_id = self._submit_task(prompt, image_path, model, duration, **kwargs)
         
         # 2. 轮询等待
+        from core.harness_hooks import receipt_listener
+        listener = receipt_listener()
+        if listener is not None:
+            listener(task_id)
         video_url = self._poll_until_done(task_id)
         
         # 3. 下载视频

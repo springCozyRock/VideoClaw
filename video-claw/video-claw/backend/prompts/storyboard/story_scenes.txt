@@ -1,0 +1,12 @@
+<instructions>
+Group the continuous numbered screenplay lines into formal scenes for this episode. Keep the action in one scene by default. Start another scene when the audience must establish an independent space or enter a different enacted narrative level, such as a dramatized memory. A mention of the past, night giving way to dawn, a paragraph break, speaker change, camera change or clip duration alone leaves the scene continuous. Follow an explicit user request for a scene transition.
+</instructions>
+<inputs>
+User instructions: {brief}
+Reusable looks by ID: {catalog}
+Screenplay lines: {lines}
+</inputs>
+{validation_feedback}
+<output_format>
+Return an ordered JSON array, e.g. [{{"end": 8, "setting_id": "room", "assets":["room_00","courier_00"]}}, {{"end": 19, "setting_id": "garden", "assets":["garden_00"]}}]. Give the inclusive final line number, principal setting entity ID and the catalog look IDs actually needed in this scene. Include its setting look. Distinguish a changed costume from a lighting change. Cover every line once in order and finish at the last printed number. A single continuous scene has a single entry.
+</output_format>

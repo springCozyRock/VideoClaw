@@ -1,0 +1,11 @@
+<instructions>
+Wide establishing shot, eye-level wide-angle lens, cinematic composition and high image quality. Style: {style}.
+</instructions>
+
+<inputs>
+Location: {name} — {desc}.
+</inputs>
+
+<instructions>
+Keep the main area free of people, animals and other living subjects. The environment may be simple or ornate. Keep the set clean, intact and balanced, free of dirt, disorder, gore or dilapidation.
+</instructions>

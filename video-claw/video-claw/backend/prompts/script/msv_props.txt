@@ -1,0 +1,7 @@
+<source>
+Shot IDs and original action text: {actions}
+</source>
+{validation_feedback}
+<instructions>
+Extract visually consequential props named in these shots. Characters and locations are already indexed. Keep handling, transfer or distinctive appearance that can matter to production. An observed object does not automatically need separate art. Return only an array of {{"name":"source name","shot":"listed ID","evidence":"verbatim excerpt"}}; use [] when none occur.
+</instructions>

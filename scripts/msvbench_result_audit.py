@@ -74,19 +74,22 @@ def audit_result(native_result, log, script=None, transport_errors=(), exception
     def missing_all_details(value):
         if isinstance(value, dict):
             details = value.get('detailed_results')
-            if isinstance(details, dict) and details and all(x is None for x in details.values()):
+            if isinstance(details, dict) and details and all(x is None or (isinstance(x, dict) and x.get("error")) for x in details.values()):
                 return True
             return any(missing_all_details(x) for x in value.values())
         if isinstance(value, list):
             return any(missing_all_details(x) for x in value)
         return False
+    state = native_result.get("story_alignment", {}).get("state_shift_persistence", {})
+    if state.get("detailed_results", {}).get("total_changes") == 0:
+        has_summary_score = False
     if missing_all_details(native_result):
         has_summary_score = False
-    status = "FAILED" if fatal or (issues and not has_summary_score) else "PARTIAL" if issues else "SCORED"
+    status = "FAILED" if fatal or (issues and not has_summary_score) else "PARTIAL" if issues else "SCORED" if has_summary_score else "NO_VALID_SCORE"
     return {
         "status": status,
         "execution_status": "ERROR" if fatal else "COMPLETED",
-        "score_status": "UNAVAILABLE" if status == "FAILED" else "PARTIAL" if issues else "AVAILABLE",
+        "score_status": "UNAVAILABLE" if status in ("FAILED", "NO_VALID_SCORE") else "PARTIAL" if issues else "AVAILABLE",
         "issues": fatal + issues,
         "warnings": warnings,
         "coverage": {

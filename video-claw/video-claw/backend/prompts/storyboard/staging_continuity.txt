@@ -1,0 +1,35 @@
+<instructions>
+Check this episode's storyboard against the source and adjacent episodes.
+</instructions>
+
+<inputs>
+Context: {context}
+</inputs>
+
+<instructions>
+Track each subject by name across adjacent shots. Check position against fixed landmarks, including after reverse angles; trace visible movement before accepting a change of place. Check each subject’s appearance and possessions at the cut against the last established state and any intervening action. Preserve original actions and dialogue. Patch only shots' content, visual_plan.first_frame or last_frame, keyframes' visible_state, panels' visual_beat, or continuity_note. Record segmentation, generation-mode and plot problems in issues. Leave uncertain material as supplied. Each patch has segment_id, path (zero-based field path), and value (the full replacement string). Use empty arrays when appropriate.
+</instructions>
+
+<output_format>
+Return only JSON:
+</output_format>
+
+<example>
+{{
+  "issues": [
+    "The dialogue in seg_01_03 exceeds its duration; the segment plan needs revision."
+  ],
+  "patches": [
+    {{
+      "segment_id": "seg_01_02",
+      "path": [
+        "visual_plan",
+        "keyframes",
+        0,
+        "visible_state"
+      ],
+      "value": "The right thumb presses the latch flat while the left hand still supports the base."
+    }}
+  ]
+}}
+</example>

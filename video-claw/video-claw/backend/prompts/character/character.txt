@@ -1,0 +1,4 @@
+<instructions>
+Character sheet for {name}. Description: {desc}. Style: {style}. Use a pure white background.
+Arrange four views of the same character in a single row from left to right: front portrait from the chest up, full-body front, full-body side, full-body rear. Keep hair, face, skin tone and clothing consistent. Use clean, intact clothing. Omit injuries, blood, torn clothing, unusual marks, scars, birthmarks and tattoos. No text, labels, annotations, captions or watermarks.
+</instructions>

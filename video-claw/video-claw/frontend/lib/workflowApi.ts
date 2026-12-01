@@ -266,7 +266,13 @@ export function subscribePipelineTask(
 }
 
 export async function startProject(params: {
+  reference_files?: string[];
+  material_uses?: Record<string, {role: 'story' | 'visual' | 'both'; purpose: string}>;
+  video_references?: Record<string, string>;
+  voice_references?: Record<string, string>;
   idea: string;
+  input_kind?: "story" | "idea";
+  source_text?: string;
   file_path?: string;
   style?: string;
   video_ratio?: string;

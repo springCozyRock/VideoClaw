@@ -1,0 +1,48 @@
+<instructions>
+Plan the entire episode in timed video segments.
+</instructions>
+
+<inputs>
+Episode, target duration and user brief: {scene}
+Scenes and script units: {scenes}
+Model capabilities: {capabilities}
+</inputs>
+
+<instructions>
+1. Use the given episode target. If absent, take a target only from an explicit per-episode instruction, quoting its exact wording in duration_evidence. A total for the series or an individual action is not the episode target. Without an episode target, use null and natural timing.
+2. Allow for original speech, narration, overlapping actions and essential reactions before allocating whole seconds. The segments must sum to any specified total and each must satisfy the model limits. Keep order and wording. Do not speed up dialogue or pad with a static image. If impossible, identify the scene, unit, reason and feasible duration in timing_conflict and leave segments empty.
+3. Each segment belongs to one scene. Cover every unit once in order by (scene_id, unit_id); numbering restarts for each scene. Group consecutive units in that scene into one generation whenever their natural timing fits the model limit and the references can support them together. Use cuts within the segment for changes of framing, entrance, speaker, narration or reaction. Split at a scene boundary, a required production boundary, a duration limit or an incompatible visual setup. Before returning, merge adjacent groups that still fit these criteria; preserve delivery time and any explicitly timed shots.
+4. A supplied spoken_line is already locked. For speech embedded in prose, list unit_id, speaker and text in delivery order. quote_options gives numbered source quotes starting at 1. Select the original quote_index for each spoken quotation, one entry per utterance. For unquoted spoken text, copy one contiguous passage exactly with its language, punctuation and repetitions. Keep signs, metaphors and silent prose visual.
+5. Use kind dialogue for audible in-scene speech, thought for internal voice and narration for off-screen narration. Give the speaker's identity; retain explicit voice assignments, including empty narration. In first-person prose, preserve the original sentence conveying relationships, motives or discoveries that action alone would lose. Do not turn indirect speech into new dialogue.
+6. Budget pauses, replies and recitation. Use about three English words or five to six Chinese characters per second as a baseline. With no overall target, adjust segment lengths or boundaries. If a unit contains several narrative sentences, choose a complete narratively essential sentence that can be spoken in the shot, retaining all explicitly required speech.
+7. Keep each selected quotation separate. Use its own original index, even when the same speaker speaks twice. Do not replace consecutive utterances with a translation or a concatenation.
+8. On validation_error, return a complete corrected plan. Use an empty string for timing_conflict when timing is feasible.
+</instructions>
+
+<output_format>
+Return only JSON. Example:
+</output_format>
+
+<example>
+{{
+  "episode_target_duration_s": 12,
+  "duration_evidence": "12 seconds per episode",
+  "timing_conflict": "",
+  "segments": [
+    {{
+      "scene_id": "sc_01_01",
+      "unit_ids": ["U001", "U002"],
+      "target_duration_s": 7,
+      "embedded_speech": [
+        {{"unit_id": "U002", "kind": "dialogue", "speaker": "Navigator", "quote_index": 1}}
+      ]
+    }},
+    {{
+      "scene_id": "sc_01_02",
+      "unit_ids": ["U001"],
+      "target_duration_s": 5,
+      "embedded_speech": []
+    }}
+  ]
+}}
+</example>

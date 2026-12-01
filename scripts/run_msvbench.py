@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Run one explicitly selected native MSVBench metric with Qwen transport."""
-import argparse, contextlib, hashlib, importlib, io, json, os, re, subprocess, sys, math
+import argparse, time, contextlib, hashlib, importlib, io, json, os, re, subprocess, sys, math
 from pathlib import Path
-from msvbench_qwen import QwenAPI, ERRORS, dump
+from msvbench_qwen import JUDGE_MODEL, QwenAPI, ERRORS, dump
 from msvbench_result_audit import audit_result
 from msvbench_dns import install as install_dns_fallback
 install_dns_fallback()
@@ -31,6 +31,15 @@ def configure():
 def source_hashes():
  files=list(REPO.rglob('*.py'))+list((ROOT/'scripts').glob('*msvbench*.py'))
  return {str(p.relative_to(ROOT)):hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(set(files)) if '__pycache__' not in p.parts}
+
+def repository_identity():
+ top = subprocess.run(['git', '-C', str(REPO), 'rev-parse', '--show-toplevel'], capture_output=True, text=True)
+ if top.returncode or Path(top.stdout.strip()).resolve() != REPO.resolve():
+  return {'upstream_commit': None, 'patch_sha256': None, 'source_kind': 'snapshot'}
+ def git(*args):
+  return subprocess.check_output(['git','-C',str(REPO),*args])
+ return {'upstream_commit':git('rev-parse','HEAD').decode().strip(),
+         'patch_sha256':hashlib.sha256(git('diff')).hexdigest()}
 
 def errors_in(obj):
  if isinstance(obj,float) and not math.isfinite(obj):return [('non_finite_score',str(obj))]
@@ -75,7 +84,9 @@ def main():
  import fcntl
  with (out/'run.lock').open('w') as lock:
   fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
-  provenance={'metric':args.metric,'module':module,'submetric':sub,'judge':'qwen3.5-omni-plus','official_judge':'gemini-2.5-flash','input_paths':paths,'videos':[{'path':str(p),'sha256':hashlib.sha256(p.read_bytes()).hexdigest()} for p in files], 'input_file_hashes':{k:hashlib.sha256(Path(v).read_bytes()).hexdigest() for k,v in paths.items() if Path(v).is_file()},'protocol':'Qwen transport; native rubrics/formulas; videos 1 fps JPEG max side 768; not an exact paper reproduction','upstream_commit':subprocess.check_output(['git','-C',str(REPO),'rev-parse','HEAD'],text=True).strip(),'adapter_sha256':hashlib.sha256((ROOT/'scripts/msvbench_qwen.py').read_bytes()).hexdigest(),'runner_sha256':hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),'patch_sha256':hashlib.sha256(subprocess.check_output(['git','-C',str(REPO),'diff'])).hexdigest(),'source_file_hashes':source_hashes(),'kalm_attention':os.environ.get('MSVBENCH_KALM_ATTN','sdpa'),'reconstructed_interfaces':['GroundedSAM2Tracker','SimpleSlidingCaptioner','MonST3RProcessor'],'background_offload':True,'sharecaptioner_attention':os.environ.get('MSVBENCH_CAPTION_ATTN','flash_attention_2'),'model_sources':{str(p.relative_to(ROOT)):json.loads(p.read_text()) for p in sorted((ROOT/'configs/msvbench/downloads').glob('*.json'))},'reference_image_hashes':{str(f):hashlib.sha256(f.read_bytes()).hexdigest() for v in paths.values() if Path(v).is_dir() for f in sorted(Path(v).rglob('*')) if f.is_file() and f.suffix.lower() in ('.png','.jpg','.jpeg')}}
+  provenance={'metric':args.metric,'module':module,'submetric':sub,'judge':JUDGE_MODEL,'official_judge':'gemini-2.5-flash','input_paths':paths,'videos':[{'path':str(p),'sha256':hashlib.sha256(p.read_bytes()).hexdigest()} for p in files], 'input_file_hashes':{k:hashlib.sha256(Path(v).read_bytes()).hexdigest() for k,v in paths.items() if Path(v).is_file()},'protocol':'Qwen transport; native rubrics/formulas; original video and image file bytes; provider-default media processing; not an exact paper reproduction',**repository_identity(),'adapter_sha256':hashlib.sha256((ROOT/'scripts/msvbench_qwen.py').read_bytes()).hexdigest(),'runner_sha256':hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),'source_file_hashes':source_hashes(),'kalm_attention':os.environ.get('MSVBENCH_KALM_ATTN','sdpa'),'reconstructed_interfaces':['GroundedSAM2Tracker','SimpleSlidingCaptioner','MonST3RProcessor'],'background_offload':True,'sharecaptioner_attention':os.environ.get('MSVBENCH_CAPTION_ATTN','flash_attention_2'),'model_sources':{str(p.relative_to(ROOT)):json.loads(p.read_text()) for p in sorted((ROOT/'configs/msvbench/downloads').glob('*.json'))},'reference_image_hashes':{str(f):hashlib.sha256(f.read_bytes()).hexdigest() for v in paths.values() if Path(v).is_dir() for f in sorted(Path(v).rglob('*')) if f.is_file() and f.suffix.lower() in ('.png','.jpg','.jpeg')}}
+  if args.metric == 'camera_control' and 'MSVBENCH_CAMERA_MAX_FRAMES' in os.environ:
+   provenance['camera_frame_cap_override'] = int(os.environ['MSVBENCH_CAMERA_MAX_FRAMES'])
   provenance['result_audit']='Separate native scores, execution errors and comparison diagnostics; native aggregation unchanged'
   provenance['input_isolation']='Per-metric shot symlinks; native concatenations never enter source shot directory'
   current_hash=hashlib.sha256(json.dumps(provenance,sort_keys=True).encode()).hexdigest()
@@ -99,7 +110,7 @@ def main():
   script_data=json.loads(Path(paths['script_path']).read_text()) if paths.get('script_path') else None
   audit=audit_result(result,log,script_data,ERRORS,exception)
   status=audit['status'];issues=audit['issues']
-  dump(statusfile,dict(audit,input_protocol_sha256=current_hash,metric=args.metric,native_result=result))
+  dump(statusfile,dict(audit,finished_at=time.time(),input_protocol_sha256=current_hash,metric=args.metric,native_result=result))
   print(status, args.metric, out)
   if issues:print(json.dumps(issues,ensure_ascii=False)[:2000])
   if status=='FAILED':raise SystemExit(1)

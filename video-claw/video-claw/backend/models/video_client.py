@@ -108,6 +108,7 @@ class VideoClient:
         cfg_scale: float = 0.5,
         generate_audio: Optional[bool] = None,
         audio: Optional[bool] = None,
+        reference_audio_paths: Optional[list[str]] = None,
     ) -> str:
         """
         生成视频
@@ -129,6 +130,9 @@ class VideoClient:
         """
         if not model:
             model = "wan2.7-i2v"
+
+        if reference_audio_paths and not model.lower().startswith("wan3.0"):
+            raise ValueError("Multiple voice references require Wan 3.0")
 
         # 确保 duration 是整数,视频模型通常要求整数秒
         duration = int(duration)
@@ -220,6 +224,7 @@ class VideoClient:
                 watermark if watermark is not None else False,
                 seed,
                 audio,
+                reference_audio_paths,
             )
         else:
             raise ValueError(f"未知的视频生成模型: {model}")
@@ -251,6 +256,7 @@ class VideoClient:
         watermark: bool,
         seed: Optional[int],
         audio: Optional[bool],
+        reference_audio_paths: Optional[list[str]] = None,
     ) -> str:
         """通过万象模型生成视频"""
         # 设置 Wan 和 Happyhorse 系列视频生成的默认分辨率为 720P
@@ -271,6 +277,7 @@ class VideoClient:
             reference_image_paths=reference_image_paths,
             reference_video_paths=reference_video_paths,
             reference_audio_path=reference_audio_path,
+            reference_audio_paths=reference_audio_paths,
             audio_path=audio_path,
             negative_prompt=negative_prompt,
             resolution=resolution,

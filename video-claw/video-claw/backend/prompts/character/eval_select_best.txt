@@ -1,0 +1,18 @@
+<instructions>
+Choose the best of {num_images} character designs.
+</instructions>
+
+<inputs>
+Name: {character_name}
+Description: {character_description}
+Species: {species}
+Images: {images_list}
+</inputs>
+
+<instructions>
+Score the ten criteria, adding one for a match and subtracting one for a miss, up to ten: likeness of hair, clothing and accessories; facial likeness; proportions; style; completeness; color; image quality; composition; consistency across four views; absence of unrelated text or overlays. Select the highest score, choosing the first candidate in a tie. Return only JSON with zero-based image indices:
+</instructions>
+
+<output_format>
+{{"scores":[{{"image_index":0,"score":8,"reasons":["Clear silhouette"]}}],"best_index":0,"best_reason":"Best match to the brief."}}
+</output_format>

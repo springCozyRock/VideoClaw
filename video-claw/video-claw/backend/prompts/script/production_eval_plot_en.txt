@@ -1,2 +1,0 @@
-Check the script for causal and spatial continuity within and across episodes. Trace handoffs, wardrobe and what each character has seen or learned. Visible action can carry a turning point. For each gap identify the scene and supporting lines and suggest a minimal fix. If the script is coherent, say no changes are needed.
-{script_text}

@@ -1,0 +1,56 @@
+<instructions>
+Extract episodes and scenes using the original line numbers, character names, locations and times.
+</instructions>
+
+<inputs>
+Episode count: {episodes}
+Numbered script: {script_text}
+</inputs>
+
+<feedback>
+Corrections, if any: {catalog}
+</feedback>
+
+<instructions>
+Cover consecutive lines with inclusive endpoints. Include each scene's heading and cast line; the episode heading may belong to the first scene. Split by time, place and events. Copy location, time and interior/exterior from the script. Record only characters and consequential changes supported by this scene. Quote the source as evidence for each change. Use empty arrays where appropriate. Return only the array in episode order.
+</instructions>
+
+<example>
+Example:
+[{{
+    "episode_number": 1,
+    "act_title": "The Watch",
+    "start_line": 1,
+    "end_line": 7,
+    "scenes": [
+      {{
+        "start_line": 1,
+        "end_line": 3,
+        "location": "Lantern room",
+        "time": "Day",
+        "space": "Interior",
+        "characters": [
+          "Cen"
+        ],
+        "changes": []
+      }},
+      {{
+        "start_line": 4,
+        "end_line": 7,
+        "location": "Lantern room at night",
+        "time": "Night",
+        "space": "Interior",
+        "characters": [
+          "Cen"
+        ],
+        "changes": [
+          {{
+            "description": "Changes into the keeper's ceremonial robe",
+            "evidence": "She removes her work shirt and puts on the robe."
+          }}
+        ]
+      }}
+    ]
+  }}
+]
+</example>

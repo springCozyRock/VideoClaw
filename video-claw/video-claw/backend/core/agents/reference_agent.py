@@ -262,21 +262,21 @@ class ReferenceGeneratorAgent(AgentInterface):
 
         feedback_lines = []
         if hard_failures:
-            feedback_lines.append("硬性失败项：" + "；".join(map(str, hard_failures)))
+            feedback_lines.append("Hard failures: " + "; ".join(map(str, hard_failures)))
         if issues:
-            feedback_lines.append("主要问题：" + "；".join(map(str, issues)))
+            feedback_lines.append("Issues: " + "; ".join(map(str, issues)))
         if soft_issues:
-            feedback_lines.append("软性问题：" + "；".join(map(str, soft_issues)))
+            feedback_lines.append("Minor issues: " + "; ".join(map(str, soft_issues)))
         if suggestion:
-            feedback_lines.append("修改建议：" + suggestion)
+            feedback_lines.append("Suggested correction: " + suggestion)
         if not feedback_lines:
             return current_prompt
 
         return (
             f"{current_prompt}\n\n"
-            f"【第{version + 1}轮VLM评估反馈】\n"
-            f"上一轮参考图未通过评估，请在下一轮生成时优先修正以下问题；不要改变角色核心外貌和场景核心设定：\n"
-            + "\n".join(f"- {line}" for line in feedback_lines)
+            f"<feedback>\n[Visual review, round {version + 1}]\n"
+            f"Correct these reference-image issues while preserving the core character appearance and location:\n"
+            + "\n".join(f"- {line}" for line in feedback_lines) + "\n</feedback>"
         )
 
     def _generate_one(self, img_client, sid: str, segment: dict,
@@ -316,7 +316,7 @@ class ReferenceGeneratorAgent(AgentInterface):
             self._check_cancel()
 
             style_prompt = self._get_style_prompt(style)
-            full_prompt = f"{style_prompt}, {current_visual_prompt}"
+            full_prompt = f"<style>\n{style_prompt}\n</style>\n\n<instructions>\n{current_visual_prompt}\n</instructions>"
 
             save_path = self._next_version_path(sid, segment_id)
             save_dir = os.path.dirname(save_path)
@@ -433,14 +433,14 @@ class ReferenceGeneratorAgent(AgentInterface):
         segment_id = segment.get('segment_id', '')
 
         # 加载评估提示词
-        select_prompt = load_prompt('reference', 'eval_select_best', 'zh').format(
+        select_prompt = load_prompt('reference', 'eval_select_best').format(
             num_images=len(image_paths),
             num_images_minus_1=len(image_paths) - 1,
             plot=plot,
             visual_prompt=visual_prompt,
             character_description=character_description,
             setting_description=setting_description,
-            images_list="\n".join([f"图片{i}: {p}" for i, p in enumerate(image_paths)])
+            images_list="\n".join([f"Image {i}: {p}" for i, p in enumerate(image_paths)])
         )
 
         try:
@@ -472,13 +472,13 @@ class ReferenceGeneratorAgent(AgentInterface):
                     return best_path, best_eval
 
         except Exception as e:
-            logger.error(f"[{segment_id}] VLM选择最佳图片失败: {e}")
+            logger.error(f"[{segment_id}] Candidate selection failed: {e}")
 
         # 如果 VLM 选择失败，仍保留第一张候选图，避免“已有参考图”被误标成失败。
         return image_paths[0], {
             "score": 0,
-            "hard_failures": ["VLM选择最佳图片失败，无法确认硬性标准"],
-            "issues": ["VLM选择最佳图片失败"],
+            "hard_failures": ["Candidate selection failed; hard criteria remain unverified"],
+            "issues": ["Candidate selection failed"],
             "is_acceptable": False,
             "selected_by_vlm": False,
         }
@@ -491,7 +491,7 @@ class ReferenceGeneratorAgent(AgentInterface):
             from models.vlm_client import VLM
             vlm = VLM()
 
-            eval_prompt = load_prompt('reference', 'eval_first_frame', 'zh').format(
+            eval_prompt = load_prompt('reference', 'eval_first_frame').format(
                 plot=plot,
                 visual_prompt=visual_prompt,
                 character_description=character_description,
@@ -523,8 +523,8 @@ class ReferenceGeneratorAgent(AgentInterface):
 
             return {
                 "score": 0,
-                "hard_failures": ["VLM评估解析失败，无法确认硬性标准"],
-                "issues": ["评估解析失败"],
+                "hard_failures": ["Unable to parse the visual review or verify hard criteria"],
+                "issues": ["Review could not be parsed"],
                 "is_acceptable": False,
             }
 
@@ -532,7 +532,7 @@ class ReferenceGeneratorAgent(AgentInterface):
             logger.warning(f"VLM evaluation failed: {e}")
             return {
                 "score": 0,
-                "hard_failures": ["VLM评估失败，无法确认硬性标准"],
+                "hard_failures": ["Visual review failed; hard criteria remain unverified"],
                 "issues": [str(e)],
                 "is_acceptable": False,
             }
@@ -687,7 +687,6 @@ class ReferenceGeneratorAgent(AgentInterface):
         character_json = artifacts.get('character_design', {})
 
         # 判断中英文
-        is_zh = any('\u4e00' <= c <= '\u9fff' for c in script_json.get("title", ""))
 
         # 构建 name → id 映射（用于素材匹配）
         char_id_map = {}
@@ -750,7 +749,7 @@ class ReferenceGeneratorAgent(AgentInterface):
                             ff_prompt = existing_vp
                             logger.info(f"[{segment_id}] 重新生成时命中已有提示词，复用原提示词...")
                         else:
-                            ff_prompt_tpl = load_prompt('reference', 'first_frame', 'zh' if is_zh else 'en')
+                            ff_prompt_tpl = load_prompt('reference', 'first_frame')
                             try:
                                 local_llm = LLM()
                                 ff_prompt_resp = self._cancellable_query(
@@ -915,7 +914,7 @@ class ReferenceGeneratorAgent(AgentInterface):
                         ff_prompt = existing_vp
                         logger.info(f"[{segment_id}] 命中已有提示词，复用原提示词...")
                     else:
-                        ff_prompt_tpl = load_prompt('reference', "first_frame", 'zh' if is_zh else 'en')
+                        ff_prompt_tpl = load_prompt('reference', "first_frame")
                         try:
                             local_llm = LLM()
                             ff_prompt_resp = self._cancellable_query(

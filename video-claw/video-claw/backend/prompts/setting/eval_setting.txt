@@ -1,0 +1,12 @@
+<inputs>
+Setting description: {setting_description}
+</inputs>
+
+<instructions>
+Hard failures are the wrong kind of location, unreadable spatial structure, missing or displaced essential fixtures, unrelated foreground people or crowds, any people where emptiness is explicitly required, overlays or watermarks, or severe blur, exposure or perspective failure. Assess layout, key objects, lighting, palette, perspective, composition, downstream utility and appropriate detail. Ordinary lighting and minor dressing differences are soft issues.
+Score from 1 to 10. With any hard failure, is_acceptable is false and the score cannot exceed 6. Otherwise accept at 7 or above. Return only JSON. List hard and soft issues separately and summarize the most important in issues. If acceptable, leave suggestion empty.
+</instructions>
+
+<example>
+{{"score":8,"hard_failures":[],"soft_issues":[],"issues":[],"is_acceptable":true,"suggestion":""}}
+</example>

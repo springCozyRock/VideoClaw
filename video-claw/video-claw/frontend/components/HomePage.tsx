@@ -17,6 +17,12 @@ import { fetchModelGroupsByType, fetchVideoModelGroupsByAbility } from '@/lib/mo
 
 export interface ProjectParams {
   idea: string;
+  input_kind?: "story" | "idea";
+  source_text?: string;
+  reference_files?: string[];
+  material_uses?: Record<string, {role: 'story' | 'visual' | 'both'; purpose: string}>;
+  video_references?: Record<string, string>;
+  voice_references?: Record<string, string>;
   file_path?: string; // 上传的文件路径 (由后端返回的文件名)
   style: string;
   video_ratio: string;
@@ -69,6 +75,9 @@ function stageProgressLabel(statusMap?: Record<string, string>): { text: string;
 export default function HomePage({ onStartProject, onResumeProject, onDeleteSession, history }: HomePageProps) {
   const [idea, setIdea] = useState('');
   const [showSettings, setShowSettings] = useState(false);
+  const [segmentStyle, setSegmentStyle] = useState('');
+  const [references, setReferences] = useState<{ name: string; file: string; speaker?: string; purpose?: string; role?: "story" | "visual" | "both"; imagePurpose?: string }[]>([]);
+  const [uploadingRefs, setUploadingRefs] = useState(false);
   const [selectedStyle, setSelectedStyle] = useState('realistic');
   const [selectedLLM, setSelectedLLM] = useState('');
   const [selectedVLM, setSelectedVLM] = useState('');
@@ -85,6 +94,10 @@ export default function HomePage({ onStartProject, onResumeProject, onDeleteSess
   const [enableConcurrency, setEnableConcurrency] = useState(true);
   const [webSearch, setWebSearch] = useState(false);
   const [episodes, setEpisodes] = useState(4);
+  const [storyMode, setStoryMode] = useState(true);
+  const [storyText, setStoryText] = useState('');
+  const [storyCount, setStoryCount] = useState('');
+  const isStory = selectedVideoMode === 'segment' && storyMode;
   const [showEpisodesPanel, setShowEpisodesPanel] = useState(false);
 
   // 上传相关状态
@@ -112,7 +125,13 @@ export default function HomePage({ onStartProject, onResumeProject, onDeleteSess
         ? selectedReferenceVideo
         : selectedFirstFrameVideo;
   const modelConfigReady = Boolean(selectedLLM && selectedVLM && selectedT2I && selectedI2I && activeVideoModel && selectedRatio && selectedResolution);
-  const canStart = Boolean((idea.trim() || uploadedFile) && modelConfigReady && !configLoading);
+  const voiceFiles = references.filter(ref => ref.speaker !== undefined);
+  const videoFiles = references.filter(ref => ref.purpose !== undefined);
+  const names = voiceFiles.map(ref => ref.speaker!.trim().toLowerCase());
+  const voicesReady = selectedVideoMode !== 'segment' || (!voiceFiles.length && !videoFiles.some(r => !isStory || r.role !== "story")) || (
+    segmentModel.startsWith('wan3.0') && names.every(Boolean) && new Set(names).size === names.length
+  );
+  const canStart = voicesReady && Boolean((isStory ? (uploadedFile || storyText.trim() || references.some(r => r.role === "story" || r.role === "both")) : (idea.trim() || uploadedFile)) && (!isStory || !storyCount || (Number.isSafeInteger(Number(storyCount)) && Number(storyCount) > 0)) && modelConfigReady && !configLoading && !uploadingRefs);
 
   useEffect(() => {
     let cancelled = false;
@@ -220,8 +239,15 @@ export default function HomePage({ onStartProject, onResumeProject, onDeleteSess
     if (!canStart) return;
     onStartProject({
       idea,
+      input_kind: isStory ? 'story' : 'idea',
+      source_text: isStory && !uploadedFile ? storyText : undefined,
       file_path: uploadedFile?.path, // 如果上传了文件，传给后端
-      style: selectedStyle,
+      style: selectedVideoMode === 'segment' ? segmentStyle : selectedStyle,
+      reference_files: selectedVideoMode === 'segment' ? references.filter(ref => ref.speaker === undefined && ref.purpose === undefined).map(ref => ref.file) : undefined,
+      video_references: selectedVideoMode === 'segment' ? Object.fromEntries(videoFiles.map(ref => [ref.file, ref.purpose!.trim()])) : undefined,
+      material_uses: isStory ? Object.fromEntries(references.filter(r => r.speaker === undefined).map(r =>
+        [r.file, { role: r.role || 'visual', purpose: r.imagePurpose || r.purpose || '' }])) : undefined,
+      voice_references: selectedVideoMode === 'segment' ? Object.fromEntries(voiceFiles.map(ref => [ref.speaker!.trim(), ref.file])) : undefined,
       video_ratio: selectedRatio,
       video_resolution: selectedResolution,
       llm_model: selectedLLM,
@@ -235,8 +261,28 @@ export default function HomePage({ onStartProject, onResumeProject, onDeleteSess
       video_model: activeVideoModel,
       enable_concurrency: enableConcurrency,
       web_search: webSearch,
-      episodes,
+      episodes: isStory ? (storyCount ? Number(storyCount) : undefined) : episodes,
     }, auto);
+  };
+
+  const uploadReferences = async (input: HTMLInputElement) => {
+    const files = Array.from(input.files || []);
+    input.value = '';
+    setUploadingRefs(true);
+    try {
+      for (const file of files) {
+        const body = new FormData();
+        body.append('file', file);
+        const response = await fetch('/api/upload_media', { method: 'POST', body });
+        if (!response.ok) throw new Error(file.name + ' 上传失败');
+        const result = await response.json();
+        setReferences(previous => [...previous, { name: file.name, file: result.file_path.split('/').pop(), speaker: /\.wav$/i.test(file.name) ? '' : undefined, purpose: /\.mp4$/i.test(file.name) ? '' : undefined }]);
+      }
+    } catch (error) {
+      alert(String(error));
+    } finally {
+      setUploadingRefs(false);
+    }
   };
 
   const handleExampleClick = (text: string) => {
@@ -304,13 +350,24 @@ export default function HomePage({ onStartProject, onResumeProject, onDeleteSess
 
         {/* 输入区域 */}
         <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-5 mb-6">
+          {selectedVideoMode === 'segment' && (
+            <label className="mb-3 flex gap-2 text-sm items-center">
+              <input type="checkbox" checked={storyMode} onChange={e => setStoryMode(e.target.checked)} />
+              改编已有故事
+            </label>
+          )}
+          {isStory && !uploadedFile && (
+            <textarea aria-label="故事原文" placeholder="粘贴故事原文，或上传文档" value={storyText}
+              onChange={e => setStoryText(e.target.value)}
+              className="w-full min-h-[140px] border-b mb-3 text-sm outline-none" />
+          )}
           <textarea
             value={idea}
             onChange={e => setIdea(e.target.value)}
-            placeholder="描述你的视频创意... 例如：一只叫Luna的猫意外进入太空站，遇到一个孤独的宇航员"
+            placeholder={isStory ? '改编要求（可选）' : '描述你的视频创意…'}
             className="w-full bg-transparent text-sm text-gray-800 placeholder-gray-400 resize-none outline-none min-h-[100px]"
             onKeyDown={e => {
-              if (e.key === 'Enter' && !e.shiftKey && (idea.trim() || uploadedFile)) {
+              if (!isStory && e.key === 'Enter' && !e.shiftKey && (idea.trim() || uploadedFile)) {
                 e.preventDefault();
                 handleStart(false);
               }
@@ -330,7 +387,7 @@ export default function HomePage({ onStartProject, onResumeProject, onDeleteSess
                   )}
                 >
                   <ListOrdered className="w-3.5 h-3.5" />
-                  剧集: {episodes}集
+                  剧集: {isStory ? (storyCount ? storyCount + '集' : '自动') : episodes + '集'}
                 </button>
 
                 {showEpisodesPanel && (
@@ -344,11 +401,15 @@ export default function HomePage({ onStartProject, onResumeProject, onDeleteSess
                         <div className="flex items-center justify-between">
                           <span className="text-xs font-semibold text-gray-700">设置总集数</span>
                           <span className="text-[10px] text-blue-500 font-bold bg-blue-50 px-1.5 py-0.5 rounded-full">
-                            {episodes} 集
+                            {isStory ? (storyCount || '自动') : episodes}
                           </span>
                         </div>
                         
-                        <div className="flex items-center gap-2">
+                        {isStory ? (
+                          <input type="number" min={1} step={1} aria-label="故事集数" placeholder="自动分集"
+                            value={storyCount} onChange={e => setStoryCount(e.target.value)}
+                            className="w-full rounded border px-2 py-1 text-sm" />
+                        ) : (<div className="flex items-center gap-2">
                           <button 
                             onClick={(e) => { e.stopPropagation(); setEpisodes(Math.max(1, episodes - 1)); }}
                             className="w-7 h-7 flex items-center justify-center rounded-lg bg-gray-50 text-gray-600 hover:bg-gray-100 active:scale-95 transition-all text-sm font-bold"
@@ -369,16 +430,16 @@ export default function HomePage({ onStartProject, onResumeProject, onDeleteSess
                           >
                             +
                           </button>
-                        </div>
+                        </div>)}
 
-                        <div className="space-y-1 border-t border-gray-50 pt-2">
+                        {!isStory && <div className="space-y-1 border-t border-gray-50 pt-2">
                           <p className="text-[10px] text-gray-400 leading-tight">
                             • 每集预估时长约 1-2 分钟
                           </p>
                           <p className="text-[10px] text-blue-400/80 leading-tight">
                             • 推荐设置 4-6 集
                           </p>
-                        </div>
+                        </div>}
                       </div>
                     </div>
                   </>
@@ -487,12 +548,53 @@ export default function HomePage({ onStartProject, onResumeProject, onDeleteSess
             </div>
           )}
 
+          {selectedVideoMode === 'segment' && (
+            <div className="mt-3 text-xs">
+              <label>参考图、角色音色（PCM WAV）或全片视频参考（MP4）。音视频参考需 Wan 3.0。
+                <input type="file" multiple accept=".jpg,.jpeg,.png,.webp,.bmp,.wav,.mp4" disabled={uploadingRefs}
+                  onChange={e => void uploadReferences(e.currentTarget)} className="ml-2" />
+              </label>
+              {videoFiles.map(ref => <label key={ref.file} className="ml-2">{ref.name}
+                <input aria-label={ref.name + ' 视频用途'} placeholder="默认参考风格，可选填具体用途"
+                  value={ref.purpose} onChange={e => setReferences(rows => rows.map(row =>
+                    row.file === ref.file ? {...row, purpose: e.target.value} : row))} />
+              </label>)}
+              {isStory && references.filter(r => r.speaker === undefined).map(ref => <label key={ref.file} className="ml-2">
+                {ref.name}
+                <select aria-label={ref.name + ' 用途'} value={ref.role || 'visual'} onChange={e => {
+                  const role = e.target.value as 'visual' | 'story' | 'both';
+                  setReferences(rows => rows.map(r => r.file === ref.file ? {...r,role} : r));
+                }}>
+                  <option value="visual">美术参考</option><option value="story">剧情来源</option><option value="both">剧情和美术</option>
+                </select>
+                {ref.purpose === undefined && <input placeholder="对应角色、地点或用途（选填）" value={ref.imagePurpose || ''}
+                  onChange={e => setReferences(rows => rows.map(r => r.file === ref.file ? {...r,imagePurpose:e.target.value} : r))} />}
+              </label>)}
+              {voiceFiles.map(ref => <label key={ref.file} className="ml-2">{ref.name}
+                <input aria-label={ref.name + ' 对应角色'} placeholder="说话角色名" value={ref.speaker}
+                  onChange={e => setReferences(rows => rows.map(row => row.file === ref.file ? {...row, speaker: e.target.value} : row))} />
+              </label>)}
+              {references.map(ref => <button key={ref.file} type="button" className="ml-2"
+                onClick={() => setReferences(previous => previous.filter(item => item.file !== ref.file))}
+                aria-label={'移除 ' + ref.name}>{ref.name} ×</button>)}
+            </div>
+          )}
           {/* 模型设置折叠面板 */}
           {showSettings && (
             <div className="mt-4 p-4 bg-gray-50 rounded-xl space-y-4 text-xs">
               <div className="grid grid-cols-1 gap-3">
                 <label className="flex flex-col gap-1">
                   <span className="text-gray-500 font-medium">风格</span>
+                  {selectedVideoMode === 'segment' ? (
+                    <>
+                      <input list="segment-style-presets" value={segmentStyle}
+                        onChange={e => setSegmentStyle(e.target.value)} placeholder="留空按剧情生成，也可填写风格要求"
+                        className="bg-white border border-gray-200 rounded-lg px-2.5 py-2 text-gray-700" />
+                      <datalist id="segment-style-presets">
+                        {STYLES.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}
+                      </datalist>
+                    </>
+                  ) : (
                   <select
                     value={selectedStyle}
                     onChange={e => setSelectedStyle(e.target.value)}
@@ -502,6 +604,7 @@ export default function HomePage({ onStartProject, onResumeProject, onDeleteSess
                       <option key={s.id} value={s.id}>{s.label}</option>
                     ))}
                   </select>
+                  )}
                 </label>
               </div>
 

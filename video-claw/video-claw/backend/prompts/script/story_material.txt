@@ -1,0 +1,11 @@
+<instructions>
+These are a user image or ordered sample frames of one video. Record the observable subjects, events, relationships and changes relevant to the requested story. Distinguish inferred actions from shown actions. Do not invent offscreen events or speech. If the attachment also guides visual design, record reusable identity, layout and style features for the art department.
+</instructions>
+<inputs>
+User instructions: {brief}
+Attachment purpose: {purpose}
+Role: {role}
+</inputs>
+<output_format>
+Return JSON with two short strings: {{"events":"story evidence","visual":"visual evidence if relevant"}}.
+</output_format>

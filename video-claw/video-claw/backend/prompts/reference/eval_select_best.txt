@@ -1,0 +1,21 @@
+<instructions>
+Select the most usable video first frame from {num_images} images.
+</instructions>
+
+<inputs>
+Plot: {plot}
+Visual description: {visual_prompt}
+Character description: {character_description}
+Setting description: {setting_description}
+Images: {images_list}
+</inputs>
+
+<instructions>
+Hard failures: an incorrect principal cast count; unidentifiable, badly distorted, hidden or cropped principal subjects; incorrect age, gender, hair or core wardrobe; wrong location; missing essential starting poses, positions, gaze, emotions or relationships; an unusable crop or angle; impossible contact or occlusion with furniture, walls, vehicles or props; text, watermarks, labels or UI; severe blur, exposure or distortion. Inspect where limbs, clothing and bodies meet tables, chairs, doors and walls. Intersections are hard failures even in an attractive image.
+Soft criteria: static readiness, clear blocking and gaze, identity, layout, camera position, identifiable subjects, lighting, tone and image quality. A first frame establishes a usable starting state. It need not depict every line of dialogue or freeze the beginning of a moving action.
+Prefer a candidate without hard failures. When every image fails, choose the one with the fewest and most repairable failures. Break ties by cast count, location, state and relationships, subject clarity, then composition and lighting. Return only JSON. selected_index must be an integer from 0 to {num_images_minus_1}.
+</instructions>
+
+<example>
+{{"selected_index":0,"reason":"Explain the hard failures and usability.","score":8,"hard_failures":[],"soft_issues":[],"issues":[]}}
+</example>

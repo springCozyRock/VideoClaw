@@ -1,0 +1,17 @@
+<instructions>
+Choose the best of {num_images} setting designs.
+</instructions>
+
+<inputs>
+Name: {setting_name}
+Description: {setting_description}
+Images: {images_list}
+</inputs>
+
+<instructions>
+Score the ten criteria, adding one for a match and subtracting one for a miss, up to ten: location; layout; lighting; palette; style; completeness; perspective; composition; clarity; absence of unrelated text or overlays. Select the highest score, choosing the first candidate in a tie. Return only JSON with zero-based image indices:
+</instructions>
+
+<example>
+{{"scores":[{{"image_index":0,"score":8,"reasons":["Clear silhouette"]}}],"best_index":0,"best_reason":"Best match to the brief."}}
+</example>

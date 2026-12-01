@@ -525,6 +525,12 @@ export default function WorkflowPanel() {
     try {
       const result = await startProject({
         idea: params.idea,
+        reference_files: params.reference_files,
+        material_uses: params.material_uses,
+        voice_references: params.voice_references,
+        video_references: params.video_references,
+        input_kind: params.input_kind,
+        source_text: params.source_text,
         file_path: params.file_path, // 修复：将上传的文件路径传给后端
         style: params.style,
         video_ratio: params.video_ratio,

@@ -1,0 +1,22 @@
+<instructions>
+The final attached image is the candidate. Earlier images are its references.
+</instructions>
+
+<inputs>
+Brief: {brief}
+Reference purposes: {sources}
+Film style: {style}
+</inputs>
+
+<instructions>
+Find the requested state or visible_state. Check the required identity, composition and spatial relationships at this instant. Check that each visible feature belongs to the subject and state specified for this instant. Consider only the visible part of a cropped shot. Use the attachments for identification; motion speed, sounds, earlier or later moments and off-camera subjects need no correction in a still. Request another drawing only for errors affecting the intended use.
+Compare linework or photographic texture, materials, coloring and shadows against the project style. Distinguish changes in scene lighting from changes of style. Respect the designated scope of each reference. Check species, looks and fixed landmarks wherever visible.
+</instructions>
+
+<output_format>
+Return only JSON. Give observable evidence in issues and a concrete correction in suggested_fix. Use an empty issues array if the image meets all requirements.
+</output_format>
+
+<example>
+{{"is_acceptable":false,"issues":["The requested visible contact is missing."],"suggested_fix":"Restore contact while keeping the camera position."}}
+</example>

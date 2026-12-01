@@ -6,7 +6,7 @@ import shutil
 from pathlib import Path
 from urllib.parse import urlparse
 
-from core.benchmark_inputs import verified_case, import_msv, digest, load
+from core.benchmark_inputs import verified_case, import_msv, digest, load, episode_timing
 
 BACKEND=Path(__file__).resolve().parent
 ROOT=BACKEND.parents[2]
@@ -19,6 +19,7 @@ def main():
     parser.add_argument("--case")
     parser.add_argument("--execute",action="store_true")
     parser.add_argument("--api",help="URL of this checkout's backend; upstream port 18000 is reserved")
+    parser.add_argument("--llm-model", help="Override the project text LLM for this experiment")
     parser.add_argument("--segment-model",help="Explicit experimental override of model and mode only")
     args=parser.parse_args()
     entries=load(args.batch/"manifest.json")["cases"]
@@ -37,12 +38,15 @@ def main():
             continue
         import requests
         api=args.api.rstrip("/")
+        from config import settings
         original=dict(request)
+        request = request | settings.request_model_defaults()
+        request["llm_model"] = args.llm_model or settings.LLM_MODEL
         if args.segment_model:
             from core.production import MODELS
             if args.segment_model not in MODELS:
                 parser.error("Unsupported segment model")
-            request=dict(request,video_generation_mode="segment",video_model=args.segment_model)
+            request=dict(request,video_generation_mode="segment",video_model=args.segment_model,**episode_timing(canonical))
             if intervention:
                 intervention=dict(intervention,modifications=dict(modified_script=derived))
         response=requests.post(api+"/api/project/start",json=request,timeout=60)

@@ -1,0 +1,20 @@
+<instructions>
+Review blocking and spatial continuity in episode {episode_number}, {episode_title}. Within each scene, preserve characters' relative positions, facing, gaze, seats, entrances and relationship to fixed furnishings until they move. Carry the result of each move into following shots. Check opposing sides of tables and doors and ensure nobody passes through a table, chair or wall. A new scene can establish new positions. Each segment's first group shot stays at eye level with all participants visible.
+Correct only blocking, gaze, facing, camera and contact with the environment. Keep scene structure, interior/exterior, story, action and original dialogue. Never add or remove a shot. Do not introduce a source-text label.
+</instructions>
+
+<feedback>
+{retry_feedback}
+</feedback>
+
+<inputs>
+Storyboard: {segments}
+</inputs>
+
+<output_format>
+Return only JSON with issues and patches. Each patch identifies the segment, shot and complete replacement content. If no change is needed, return empty arrays.
+</output_format>
+
+<example>
+{{"issues":[],"patches":[{{"segment_number":1,"shot_number":1,"content":"The two speakers remain on opposite sides of the table."}}]}}
+</example>

@@ -1,0 +1,15 @@
+<source>
+{source}
+</source>
+<inputs>
+Episode and adjacent context: {context}
+Production requirements: {request}
+</inputs>
+{validation_feedback}
+<instructions>
+Adapt only the numbered source into a continuous, filmable screenplay. Use adjacent material for continuity. Group related action and speech into readable paragraphs. Preserve causal order, who acts and who is affected, important changes, required lines, language and speaker attribution. Keep a change of place, elapsed time or an enacted flashback legible in the writing. Paragraphs and batch ends are text references; leave scene boundaries, cuts, acting beats and sound placement to storyboarding.
+Write necessary visible action on lines starting with <action>, and speech as Speaker: words. Label narration and inner voice. Where adaptation is allowed, keep narration for information the picture cannot supply; preserve explicitly required narration and shots. Use the requested language, or the source language by default.
+</instructions>
+<output_format>
+Return a JSON array in source order. Each paragraph has end (the inclusive last source number), content (screenplay text) and entities (mentions in this paragraph). The final end equals the last printed number. For entities record the visible characters, physical locations and visually meaningful props as objects with kind (character, location or prop) and name as used here. Add a short verbatim evidence excerpt for distinctive appearance, aliases, change of form or ownership when relevant. Include recurring unnamed subjects with a concise descriptive name; use [] for no mentions. Keep mentions local; the art department resolves identity and selects independent assets. The application numbers paragraphs. Omit scene and cast headers.
+</output_format>

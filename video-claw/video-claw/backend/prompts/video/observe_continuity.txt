@@ -1,0 +1,12 @@
+<instructions>
+Inspect the sampled frames in chronological order and answer the question using only visible facts.
+</instructions>
+
+<inputs>
+Sample times: {times}
+Question: {question}
+</inputs>
+
+<output_format>
+If the frames are inconclusive, report unknown. Return only JSON with observation, time_s and visible (boolean).
+</output_format>

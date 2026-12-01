@@ -1,0 +1,14 @@
+<instructions>
+Draw one still for the specified shot. For a first or last frame use state; for a keyframe use visible_state. Show what is visible at that moment and within the crop. Shot text supplies performance context. Use only the subjects and looks active at this instant. Where attachments include multiple forms, draw the one named for this moment. Show a transitional state only when the requested still falls within that transition.
+Apply each reference according to its purpose. Preserve character identity, clothing and landmarks, using the project style and scene lighting. Keep reference-sheet layouts and blank backgrounds out of the shot.
+</instructions>
+
+<inputs>
+Project style: {style}
+Brief: {brief}
+Reference attachments and their purposes, in order: {sources}
+</inputs>
+
+<feedback>
+{feedback}
+</feedback>

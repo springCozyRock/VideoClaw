@@ -53,6 +53,10 @@ STAGE_ORDER = [
 SESSION_META_KEYS = (
     "idea",
     "user_textbox_input",
+    "episode_target_duration_s",
+    "reference_files",
+    "voice_references",
+    "video_references",
     "style",
     "video_ratio",
     "video_resolution",
@@ -1098,6 +1102,13 @@ class WorkflowEngine:
 
     def _apply_artifact_update(self, state: WorkflowState, stage: str, body: Dict[str, Any]):
         """Apply a user edit to in-memory artifacts before the session is persisted."""
+        if stage == "script_generation" and "episodes" in body:
+            existing = state.artifacts.get(stage, {}).get("episodes", [])
+            if any("paragraphs" in ep for ep in existing):
+                from core.story_episodes import sync_screenplay
+                for ep in body["episodes"]:
+                    if not ep.get("scenes"):
+                        sync_screenplay(ep)
         merge_keys_by_stage = {
             "character_design": ("characters", "settings", "props"),
             "reference_generation": ("scenes",),

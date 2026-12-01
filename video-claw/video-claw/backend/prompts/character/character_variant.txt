@@ -1,0 +1,14 @@
+<instructions>
+Draw the same character from four views: frontal head-and-shoulders portrait, front full-body, side full-body, rear full-body. Show the entire figure in the last three views. Use this look’s completed state for age, scale, anatomy, posture and wardrobe. Preserve identifying features that survive the change. Use the target description to decide which features carry over from the base and which it replaces.
+Keep all empty areas uniformly pure white (#FFFFFF), evenly lit, with no scenery, gradients, ground shadows or decorative dividers. Define pale subjects with outlines and their own shading. Retain the identifying features and proportions of the head, face, torso and limbs. Use the project’s shared rendering technique. Read the name as an identity label and draw the anatomy, surface markings and possessions specified for this subject. Apply scene mood and temporary effects in the shots.
+</instructions>
+
+<inputs>
+Project style: {style}
+Brief: {brief}
+Reference attachments and their purposes, in order: {sources}
+</inputs>
+
+<feedback>
+{feedback}
+</feedback>

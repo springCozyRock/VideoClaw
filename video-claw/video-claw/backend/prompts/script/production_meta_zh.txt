@@ -1,2 +1,0 @@
-阅读定稿，忠实保留物种、幻想设定、疤痕、环境特点。输出纯 JSON 对象，含 title、logline、genre、mood、characters、settings、props。每个实体给 name、description（基础外观和固定特征）、species（角色）、looks 数组。looks 每项给 name、description、evidence（定稿中的确切原句），仅列剧本明确需要的新造型、地点外观或物件状态。交接只改变持有人。无依据留空。使用与剧本相同的语言。
-{script_text}

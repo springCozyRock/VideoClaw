@@ -224,7 +224,7 @@ class DoctorAgent(AgentInterface):
 
         from models.llm_client import LLM
 
-        template = load_prompt("doctor", "diagnose", "zh")
+        template = load_prompt("doctor", "diagnose")
         validation_error = ""
         for attempt in range(MAX_DOCTOR_ATTEMPTS):
             doctor_prompt = template.format(
@@ -236,7 +236,7 @@ class DoctorAgent(AgentInterface):
                 reason_types=", ".join(sorted(DOCTOR_REASON_TYPES)),
                 rewritable_reason_types=", ".join(sorted(REWRITABLE_REASON_TYPES)),
                 tools=", ".join(sorted(DOCTOR_TOOLS)),
-                validation_error=validation_error or "无",
+                validation_error=validation_error or "None",
             )
             try:
                 raw = LLM().query(doctor_prompt, model=self.llm_model, safe_content=False)
@@ -267,7 +267,7 @@ class DoctorAgent(AgentInterface):
 
         from models.llm_client import LLM
 
-        template = load_prompt("doctor", "rewrite_prompt", "zh")
+        template = load_prompt("doctor", "rewrite_prompt")
         validation_error = ""
         for attempt in range(MAX_DOCTOR_ATTEMPTS):
             rewrite_prompt = template.format(
@@ -276,7 +276,7 @@ class DoctorAgent(AgentInterface):
                 reason=reason,
                 original_prompt=prompt,
                 context=self._json_dumps(context),
-                validation_error=validation_error or "无",
+                validation_error=validation_error or "None",
             )
             try:
                 raw = LLM().query(rewrite_prompt, model=self.llm_model, safe_content=False)

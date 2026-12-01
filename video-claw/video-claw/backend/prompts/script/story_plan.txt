@@ -1,0 +1,17 @@
+<source>
+{source}
+</source>
+
+<inputs>
+User instructions: {instructions}
+Requested episode count: {count}
+</inputs>
+{validation_feedback}
+<instructions>
+Plan consecutive episodes for the supplied material. Each printed number marks the end of a source passage or event note. If an episode count is supplied, use it exactly. Otherwise choose natural narrative turns. Let chapter headings, decisions, revelations and resolved events guide the cuts. Preserve chronology as told, including flashbacks, and honor the user's narrative priorities.
+</instructions>
+
+<output_format>
+Return only an ordered JSON array. Use a printed number for each end, with increasing ends through the final number. Give each episode a short, recognizable title and a concise summary of what moves forward and what changes by its close. Use the requested language, defaulting to the story's language.
+Example: [{{"end": 12, "title": "The Last Crossing", "summary": "The courier gives her ticket to her brother. He boards alone, leaving her at the port."}}]
+</output_format>

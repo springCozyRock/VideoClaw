@@ -1,0 +1,19 @@
+<instructions>
+Keep the language of the supplied screenplay, including its dialogue and narration. Preserve original names, quoted lines and filenames. Write creative titles and descriptions in the screenplay language.
+
+Revise the script using the review and output only the complete script.
+</instructions>
+
+<inputs>
+Script: {script_text}
+User brief: {brief}
+Review: {review}
+</inputs>
+
+<instructions>
+[Revision Requirements]
+1. Preserve the genre, episode count, scene and cast headers, <action> tags and dialogue format.
+2. Use 25–30 action or dialogue lines per episode.
+3. Retain requested shots, actions, species, dialogue and visible evidence of consequential changes.
+4. Resolve conflicting suggestions in favor of fidelity to the brief.
+</instructions>

@@ -1,0 +1,26 @@
+<instructions>
+Design the shots for episode {episode_number}, {episode_title}, segment {segment_number}.
+One shot per input item; retain every unit_id exactly once and in order. Use the item's duration. If the segment is shorter than 5 seconds, extend only the last shot to reach 5 seconds. Use close-up, medium shot or wide shot for shot_type. Open on a medium or wide eye-level shot showing everyone together with clear positions. Describe camera angle and facing in each shot. Include all original action and dialogue verbatim; add staging around it. Honor the scene's interior/exterior designation throughout.
+</instructions>
+
+<inputs>
+Style: {style}
+</inputs>
+
+<feedback>
+{retry_feedback}
+</feedback>
+
+<inputs>
+Scene context: {scene_context}
+Time: {scene_time}
+Interior/exterior: {scene_space}
+Location: {location}
+Cast: {characters}
+Duration: {total_duration}
+Units: {items}
+</inputs>
+
+<output_format>
+Return only JSON: {{"location":"{location}","characters":{characters},"shots":[{{"unit_id":"U001","shot_type":"medium shot","duration":5,"content":"Eye-level view of the group..."}}]}}
+</output_format>

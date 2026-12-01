@@ -1,0 +1,14 @@
+<instructions>
+Draw one storyboard grid in the project style. Follow the requested panel count and reading order. Show each panel's action, composition and spatial relationships clearly. Maintain direction across panels within a shot. Omit panel numbers and annotations.
+Apply each reference according to its purpose. Preserve character identity, clothing and landmarks, using the project style and scene lighting. Keep reference-sheet layouts and blank backgrounds out of the shot.
+</instructions>
+
+<inputs>
+Project style: {style}
+Brief: {brief}
+Reference attachments and their purposes, in order: {sources}
+</inputs>
+
+<feedback>
+{feedback}
+</feedback>

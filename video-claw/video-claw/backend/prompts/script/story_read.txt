@@ -1,0 +1,16 @@
+<source>
+{source}
+</source>
+
+<inputs>
+User instructions: {instructions}
+</inputs>
+{validation_feedback}
+<instructions>
+Group this batch of numbered source passages or earlier notes into at most ten events in source order for episode planning. Summarize who acts and what changes as a result. Keep events the user wants retained. Mention flashbacks, viewpoint shifts and key revelations when they affect how the story unfolds.
+</instructions>
+
+<output_format>
+Return a JSON array of objects with end and summary. Use the printed number of the last input item covered by each event. Cover the entire batch in order. Keep each summary within 420 characters.
+Example: [{{"end": 12, "summary": "The courier gives up the only ticket so her brother can leave."}}]
+</output_format>

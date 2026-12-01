@@ -1,0 +1,31 @@
+<instructions>
+Use the separate keyframes as visual references for the shots and moments specified below.
+</instructions>
+
+<references>
+[Keyframes by shot and moment]
+{bindings}
+</references>
+
+<timeline>
+[Shot timeline]
+{timeline}
+</timeline>
+
+<instructions>
+Reach each keyframe at its assigned moment: match the pose, contact, relative positions and framing. With one intermediate image, enter that state through the preceding action and continue afterward. Multiple frames in one shot are successive moments in continuous movement. Film unillustrated shots according to the full timeline. Use its cut points; avoid turning each image into a cut, freeze or equally timed slide.
+</instructions>
+
+<style>
+[Film style]
+{style}
+</style>
+
+<continuity>
+[Continuity]
+{continuity}
+</continuity>
+
+<instructions>
+Keep each spoken line verbatim, in its scripted language and with its original speaker. No subtitles or watermarks.
+</instructions>

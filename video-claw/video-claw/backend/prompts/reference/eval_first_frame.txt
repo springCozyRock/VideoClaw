@@ -1,0 +1,16 @@
+<inputs>
+Plot: {plot}
+Visual description: {visual_prompt}
+Character description: {character_description}
+Setting description: {setting_description}
+</inputs>
+
+<instructions>
+Hard failures: an incorrect principal cast count; unidentifiable, badly distorted, hidden or cropped principal subjects; incorrect age, gender, hair or core wardrobe; wrong location; missing essential starting poses, positions, gaze, emotions or relationships; an unusable crop or angle; impossible contact or occlusion with furniture, walls, vehicles or props; text, watermarks, labels or UI; severe blur, exposure or distortion. Inspect where limbs, clothing and bodies meet tables, chairs, doors and walls. Intersections are hard failures even in an attractive image.
+Soft criteria: static readiness, clear blocking and gaze, identity, layout, camera position, identifiable subjects, lighting, tone and image quality. A first frame establishes a usable starting state. It need not depict every line of dialogue or freeze the beginning of a moving action.
+Score from 1 to 10. With any hard failure, is_acceptable is false and the score cannot exceed 6. Otherwise accept at 7 or above. Return only JSON. List hard and soft issues separately and summarize the most important in issues. If acceptable, leave suggestion empty. When a redraw is needed, supply a complete suggested_prompt consistent with the plot. Adjust staging, gaze, framing or light while preserving identity, clothing, hair, age and gender.
+</instructions>
+
+<example>
+{{"score":8,"hard_failures":[],"soft_issues":[],"issues":[],"is_acceptable":true,"suggestion":"","suggested_prompt":"Revised generation prompt, or an empty string."}}
+</example>

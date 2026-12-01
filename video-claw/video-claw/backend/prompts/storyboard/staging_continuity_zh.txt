@@ -1,2 +1,0 @@
-按原文检查本集镜头、持有关系、造型、站位与制图描述；参考相邻集已知剧情。返回 JSON 对象，issues 为问题文字数组，patches 为局部修正数组。每项含 segment_id、path（字段路径数组，数组下标从0起）、value（修订后的完整字符串）。仅可改 shots 下的 content、visual_plan 中的 first_frame/last_frame、keyframes 的 visible_state、panels 的 visual_beat 或 continuity_note。保留台词和动作原文；切段、模式和剧情问题只记 issues。无法确定的不改。
-{context}

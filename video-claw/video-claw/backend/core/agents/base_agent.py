@@ -12,6 +12,7 @@ logger = logging.getLogger(__name__)
 SESSION_PARAM_KEYS = [
     "idea", "user_textbox_input", "style", "video_ratio", "video_resolution",
     "llm_model", "vlm_model",
+    "episode_target_duration_s", "voice_references", "video_references",
     "image_t2i_model", "image_it2i_model", "video_model",
     "video_first_frame_model", "video_start_end_model", "video_reference_model",
     "video_generation_mode",
@@ -72,7 +73,7 @@ class AgentInterface(ABC):
             raise ValueError(f"Missing required model configuration: {key}")
         return str(value)
 
-    def _cancellable_query(self, llm, prompt: str, image_urls=[], model="gemini-3-flash-preview", safe_content=True, task_id=None, web_search=False):
+    def _cancellable_query(self, llm, prompt: str, image_urls=[], model=None, safe_content=False, task_id=None, web_search=False):
         """在 LLM 调用前后检查取消状态"""
         self._check_cancel()
         # 将位置参数映射给 llm.query

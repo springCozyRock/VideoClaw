@@ -126,13 +126,13 @@ async def generate_image_prompts(
     *,
     render_subtitle_in_image: bool = False,
 ) -> list[str]:
-    template = load_prompt("pipelines", "standard_image_prompt_generation", "en")
+    template = load_prompt("pipelines", "standard_image_prompt_generation")
     prompt = format_prompt(
         template,
         narrations_count=len(narrations),
         narrations_json=json.dumps({"narrations": narrations}, ensure_ascii=False, indent=2),
     )
-    response = await run_blocking(llm.query, prompt, model=llm_model)
+    response = await run_blocking(llm.query, prompt, model=llm_model, safe_content=False)
     visual_prompts = parse_image_prompts_response(response, len(narrations))
     return [
         build_image_prompt(
@@ -151,13 +151,13 @@ async def generate_narrations_from_inspiration(
     llm: LLM,
     llm_model: str,
 ) -> list[str]:
-    template = load_prompt("pipelines", "standard_narration_generation", "zh")
+    template = load_prompt("pipelines", "standard_narration_generation")
     prompt = format_prompt(
         template,
         inspiration=inspiration,
         segment_count=segment_count,
     )
-    response = await run_blocking(llm.query, prompt, model=llm_model)
+    response = await run_blocking(llm.query, prompt, model=llm_model, safe_content=False)
     return parse_narrations_response(response, segment_count)
 
 
@@ -197,8 +197,9 @@ async def run(task_id: str, params: dict) -> tuple[dict, list[dict]]:
             llm = LLM()
         title = await run_blocking(
             llm.query,
-            f"为下面的文艺短视频旁白生成一个简短中文标题，只输出标题：\n{source_text}",
+            f"<instructions>\nWrite a short title in the language of the following narration. Return only the title:\n</instructions>\n\n<source>\n{source_text}\n</source>",
             model=llm_model,
+            safe_content=False,
         )
         title = title.strip().splitlines()[0]
 

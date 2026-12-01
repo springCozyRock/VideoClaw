@@ -1,0 +1,15 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "longvideoharness"
+version = "0.1.0"
+description = "Versioned production evidence and context for video agents"
+requires-python = ">=3.10"
+
+[tool.setuptools.packages.find]
+include = ["longvideoharness*"]
+
+[project.scripts]
+longvideoharness-replay = "longvideoharness.replay:main"

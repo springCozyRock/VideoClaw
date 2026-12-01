@@ -1,0 +1,26 @@
+<instructions>
+As the production troubleshooter, decide whether rewriting a prompt can repair this image or video generation failure.
+</instructions>
+
+<inputs>
+Allowed reason_type values: {reason_types}
+Allowed tools: {tools}
+Only these reason types permit rewrite_prompt: {rewritable_reason_types}
+Stage: {stage}
+Model: {model}
+Error: {error}
+Original prompt: {original_prompt}
+Context: {context}
+</inputs>
+
+<feedback>
+Previous validation error: {validation_error}
+</feedback>
+
+<instructions>
+For a clear content moderation rejection use prompt_safety, for excessive length use prompt_too_long, and for unsuitable formatting use prompt_format. In these cases choose rewrite_prompt and set should_retry to true. Missing media, unsupported capabilities, authentication, network timeouts and provider errors require tool none and should_retry false. If the cause is unknown, use unknown, none and false.
+</instructions>
+
+<output_format>
+Return only a JSON object such as {{"matched":true,"reason_type":"prompt_format","tool":"rewrite_prompt","should_retry":true,"confidence":0.9,"reason":"The model expects a visual description."}}.
+</output_format>

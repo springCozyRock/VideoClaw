@@ -1,9 +1,10 @@
 """Contracts shared by the six production stages."""
 import json
 from copy import deepcopy
-from math import isclose, isfinite
+from math import ceil, isclose, isfinite
 
 from prompts.loader import load_prompt
+from core.production_speech import speech_item, attributed_words, narrative_text, quote_options, resolve_utterance, speech_seconds, spoken_text, visual_contains_speech
 
 MODES = ("fflf2v", "multiref2v", "keyframe2v", "grid2v")
 MODELS = {
@@ -14,7 +15,7 @@ MODELS = {
 
 
 def render(category, template, **values):
-    return load_prompt(category, template, "zh").format(**{
+    return load_prompt(category, template).format(**{
         key: value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
         for key, value in values.items()
     })
@@ -58,41 +59,44 @@ def bind_scenes(text, episodes, assets, count):
         return any(line.strip() and not line.lstrip().startswith("## ") for line in lines[a:b])
     previous = 0
     if len(episodes) != count:
-        raise ValueError("分集数量错误")
+        raise ValueError("Incorrect episode count")
     for number, episode in enumerate(episodes, 1):
         start, end = episode["start_line"], episode["end_line"]
         if episode["episode_number"] != number or not previous < start <= end <= len(lines) or omitted(previous,start-1):
-            raise ValueError("分集原文范围有遗漏或重叠")
+            raise ValueError("Episode source ranges contain a gap or overlap")
         episode["content"] = "\n".join(lines[start-1:end])
         last = start - 1
         for i, scene in enumerate(episode["scenes"], 1):
             a,b = scene["start_line"],scene["end_line"]
             if not last < a <= b <= end or omitted(last,a-1):
-                raise ValueError("场次范围有遗漏或重叠")
-            refs = scene.get("assets", [])
-            by_entity = {a["entity_id"]:k for k,a in assets.items() if not a["base"]}
-            refs = [k if k in assets else by_entity.get(k,k) for k in refs]
-            location = scene.get("setting_id")
-            if location in assets and assets[location]["group"] == "settings":
-                location = assets[location]["entity_id"]
-            if location not in by_entity:
-                places = {assets[k]["entity_id"] for k in refs if k in assets and assets[k]["group"] == "settings"}
-                if len(places) == 1:
-                    location = places.pop()
-            if location in by_entity and not any(assets[k]["entity_id"] == location for k in refs if k in assets):
-                refs.append(by_entity[location])
-            scene.update(assets=list(dict.fromkeys(refs)),setting_id=location)
-            if not scene.get("assets") or any(k not in assets for k in scene["assets"]):
-                raise ValueError("场次引用了未知外观")
-            if not any(assets[k]["group"] == "settings" and assets[k]["entity_id"] == scene["setting_id"] for k in scene["assets"]):
-                raise ValueError("场次地点与资产不匹配")
+                raise ValueError("Scene ranges contain a gap or overlap")
+            if assets is not None:
+                refs = scene.get("assets", [])
+                by_entity = {a["entity_id"]:k for k,a in assets.items() if not a["base"]}
+                refs = [k if k in assets else by_entity.get(k,k) for k in refs]
+                location = scene.get("setting_id")
+                if location in assets and assets[location]["group"] == "settings":
+                    location = assets[location]["entity_id"]
+                if location not in by_entity:
+                    places = {assets[k]["entity_id"] for k in refs if k in assets and assets[k]["group"] == "settings"}
+                    if len(places) == 1:
+                        location = places.pop()
+                if location in by_entity and not any(assets[k]["entity_id"] == location for k in refs if k in assets):
+                    refs.append(by_entity[location])
+                scene.update(assets=list(dict.fromkeys(refs)),setting_id=location)
+                if not scene.get("assets") or any(k not in assets for k in scene["assets"]):
+                    raise ValueError("Scene refers to an unknown look")
+                if not any(assets[k]["group"] == "settings" and assets[k]["entity_id"] == scene["setting_id"] for k in scene["assets"]):
+                    raise ValueError("Scene location does not match the asset")
+            elif not str(scene.get("location") or "").strip():
+                raise ValueError("Copy location from the original scene heading")
             scene.update(scene_id=f"sc_{number:02d}_{i:02d}", content="\n".join(lines[a-1:b]))
             last=b
         if not episode["scenes"] or omitted(last,end):
-            raise ValueError("缺少场次")
+            raise ValueError("Missing scenes")
         previous=end
     if omitted(previous,len(lines)):
-        raise ValueError("剧本尾部未覆盖")
+        raise ValueError("The end of the screenplay is not covered")
     return episodes
 
 
@@ -101,6 +105,11 @@ def capabilities(data):
     if model not in MODELS:
         raise ValueError(f"逐段模式不支持所选模型 {model}")
     lo,hi,images = MODELS[model]
+    clips = data.get("video_references") or []
+    if clips:
+        if not model.startswith("wan3.0"):
+            raise ValueError("Video references require Wan 3.0")
+        hi = min(hi, 30 - ceil(sum(clip["duration"] for clip in clips)))
     return dict(model=model, min_seconds=lo, max_seconds=hi, max_images=images, modes=MODES)
 
 
@@ -108,30 +117,44 @@ def check_design(seg, units, assets, caps):
     shots = seg["shots"]
     ids = [u["unit_id"] for u in units]
     if [s["unit_id"] for s in shots] != ids:
-        raise ValueError("镜头和剧本单元不匹配")
+        raise ValueError(f"Return these unit_ids once in order: {ids}. Received {[s['unit_id'] for s in shots]}. Cuts within a segment are allowed.")
     for n, (s,u) in enumerate(zip(shots,units),1):
         if not s["duration"] > 0 or s["source_text"] != u["text"] or not s["content"].strip():
-            raise ValueError("镜头时长或原文校验失败")
+            raise ValueError("Invalid shot duration or source text")
+        if visual_contains_speech(s["content"], s.get("spoken_line")):
+            raise ValueError(f"{u['unit_id']}: content contains dialogue or its translation. Describe visible action only; the program appends original audio.")
         s["shot_number"] = n
     if not isclose(sum(s["duration"] for s in shots), seg["total_duration"], abs_tol=.01):
-        raise ValueError("镜头总时长不匹配")
+        raise ValueError("Shot durations do not sum to the segment target")
     mode, plan = seg["generation_mode"], seg["visual_plan"]
     sources = plan["sources"]
     if mode not in MODES or any(r["look_id"] not in assets or not r["purpose"] for r in sources):
-        raise ValueError("素材或模式无效")
+        raise ValueError("Invalid visual sources or generation mode")
     if mode == "fflf2v" and not all(plan.get(k) for k in ("first_frame","last_frame")):
-        raise ValueError("缺少本段首帧或尾帧")
+        raise ValueError("Supply both first_frame and last_frame")
     if mode == "multiref2v" and not 1 <= len(sources) <= caps["max_images"]:
-        raise ValueError("实体参考数量超出范围")
+        raise ValueError("Reference count outside model limits")
     if mode in ("keyframe2v","grid2v"):
         items = plan["keyframes" if mode == "keyframe2v" else "panels"]
         order = [ids.index(x["unit_id"]) for x in items]
         if not order or order != sorted(order):
-            raise ValueError("视觉计划顺序错误")
+            raise ValueError("Visual plan items are out of source order")
         if mode == "keyframe2v" and (len(items)>caps["max_images"] or any(not x["moment"] or not x["visible_state"] for x in items)):
-            raise ValueError("关键帧计划无效")
+            raise ValueError("Invalid keyframe plan")
         if mode == "grid2v" and (not plan["reading_order"] or any(not x["visual_beat"] for x in items)):
-            raise ValueError("宫格计划无效")
+            raise ValueError("Invalid grid plan")
+    speech = "\n".join(s.get("spoken_line","") for s in shots)
+    descriptions = [seg.get("continuity_note",""), *(r["purpose"] for r in sources)]
+    if mode == "fflf2v":
+        descriptions.extend([plan["first_frame"], plan["last_frame"]])
+    elif mode == "grid2v":
+        descriptions.extend(item["visual_beat"] for item in plan["panels"])
+        descriptions.append(plan["reading_order"])
+    elif mode == "keyframe2v":
+        for frame in plan["keyframes"]:
+            descriptions.extend([frame["moment"], frame["visible_state"]])
+    if any(visual_contains_speech(text or "", speech) for text in descriptions):
+        raise ValueError("Describe only visible states in visual references and continuity notes. Original speech is supplied separately.")
 
 
 def batch_cache(data):
@@ -164,84 +187,363 @@ def validated_ask(agent, data, template, validate, *, category="storyboard", **v
             answer = result
             result = validate(result)
             if cache:
-                save_record(cache,result)
+                save_record(cache,answer)
             return result
         except (KeyError, TypeError, IndexError, ValueError) as exc:
             if attempt == 2:
                 raise
+            if "validation_feedback" in values:
+                feedback = dict(validation_error=str(exc), previous_answer=answer)
+                values["validation_feedback"] = "<feedback>\n" + json.dumps(feedback, ensure_ascii=False) + "\n</feedback>\n"
+                continue
             field = "scene" if "scene" in values else "catalog"
             values[field] = dict(values[field], validation_error=str(exc), previous_answer=answer)
+
+
+class EpisodeTimingConflict(RuntimeError):
+    """An explicit episode duration conflicts with the original script."""
+
+
+def screenplay_scenes(agent, data, episode, catalog):
+    lines = []
+    owners = []
+    for paragraph in episode["paragraphs"]:
+        for raw in paragraph["content"].splitlines():
+            line = raw.strip()
+            if line:
+                lines.append(line)
+                owners.append(paragraph)
+    if not lines:
+        raise ValueError("剧集缺少正文")
+
+    settings = {asset["entity_id"]:asset["name"] for asset in catalog.values() if asset["group"] == "settings"}
+    def check(cuts):
+        if not isinstance(cuts, list) or not cuts:
+            raise ValueError("Supply at least one scene")
+        start = 0
+        for cut in cuts:
+            end = cut["end"]
+            if type(end) is not int or not start < end <= len(lines):
+                raise ValueError("Use increasing printed line numbers")
+            keys = cut["assets"]
+            if (not isinstance(keys, list) or not keys or any(not isinstance(k,str) or k not in catalog for k in keys)
+                    or len(set(keys)) != len(keys)):
+                raise ValueError("Choose distinct look IDs from the catalog")
+            if cut["setting_id"] not in {catalog[k]["entity_id"] for k in keys if catalog[k]["group"] == "settings"}:
+                raise ValueError("Include a look for the principal filming location")
+            start = end
+        if start != len(lines):
+            raise ValueError(f"Finish at line {len(lines)}")
+        return cuts
+
+    looks = {k:{field:asset[field] for field in ("entity_id","group","name","look","description")}
+             for k,asset in catalog.items()}
+    cuts = validated_ask(agent, data, "story_scenes", check,
+                         lines="\n".join(f"{n} {line}" for n,line in enumerate(lines, 1)),
+                         catalog=looks, brief=data.get("user_textbox_input") or data.get("idea", ""),
+                         validation_feedback="")
+    scenes = []
+    start = 0
+    for index, cut in enumerate(cuts, 1):
+        end = cut["end"]
+        body = []
+        for line in lines[start:end]:
+            if not line.lower().startswith("<action>") and not agent._dialogue_parts(line):
+                line = "<action>" + line + "</action>"
+            body.append(line)
+        paragraphs = owners[start:end]
+        scenes.append(dict(scene_id=f"sc_{episode['episode_number']:02d}_{index:02d}",
+                           start_line=start+1, end_line=end, content="\n".join(body),
+                           setting_id=cut["setting_id"], location=settings[cut["setting_id"]],
+                           paragraph_ids=list(dict.fromkeys(p["paragraph_id"] for p in paragraphs)),
+                           line_paragraph_ids=[p["paragraph_id"] for p in paragraphs],
+                           assets=sorted(cut["assets"], key=lambda k: catalog[k]["entity_id"] != cut["setting_id"])))
+        start = end
+    return scenes
+
+
+def bind_msv_shot_cast(scene, units, characters):
+    """Read named characters from the original shot, including an explicitly empty cast."""
+    names = {c["character_id"]: c["name"] for c in characters}
+    if len(units) != len(scene["shot_ids"]):
+        raise ValueError(f"MSVBench shot count differs in {scene['scene_id']}")
+    for shot_id, unit in zip(scene["shot_ids"], units):
+        marker, _, payload = unit["text"].partition("] ")
+        if marker != "[MSVBench shot " + shot_id.removeprefix("shot_"):
+            raise ValueError(f"Expected the published shot {shot_id} in {scene['scene_id']}")
+        script = json.loads(payload)["script"]
+        if "characters" not in script:
+            continue
+        ids = list(dict.fromkeys("char_" + str(cid) for cid in script["characters"]))
+        unit["visible_cast"] = [dict(entity_id=cid, name=names[cid]) for cid in ids]
+        unit["characters"] = [names[cid] for cid in ids]
+        unit.pop("scene_characters", None)
+
+
+def bind_character_sources(seg, assets):
+    shots = seg["shots"]
+    if not any("visible_cast" in s for s in shots):
+        return
+    plan = seg["visual_plan"]
+    for source in plan["sources"]:
+        asset = assets[source["look_id"]]
+        source.pop("character_id", None)
+        if asset["group"] == "characters":
+            source["character_id"] = asset["entity_id"]
+    mode = seg["generation_mode"]
+    if mode == "fflf2v":
+        shots = [shots[0], shots[-1]]
+    elif mode in ("grid2v", "keyframe2v"):
+        entries = plan["panels" if mode == "grid2v" else "keyframes"]
+        depicted = {entry["unit_id"] for entry in entries}
+        shots = [s for s in shots if s["unit_id"] in depicted]
+    required = {c["entity_id"] for s in shots for c in s.get("visible_cast", [])}
+    missing = required - {r.get("character_id") for r in plan["sources"]}
+    if missing:
+        raise ValueError(f"Include a reference look for these characters in visual_plan.sources: {sorted(missing)}")
+
+
+def plan_episode(agent, data, episode, script, caps):
+    source_scenes = {}
+    planner_scenes = []
+    expected = []
+    for scene in episode["scenes"]:
+        sid = scene["scene_id"]
+        _, units = agent._annotate_episode_script(scene["content"], script["characters"], script["settings"])
+        if scene.get("source_setting_id") and "shot_ids" in scene and data.get("msv_shot_cast", True):
+            bind_msv_shot_cast(scene, units, script["characters"])
+        if "line_paragraph_ids" in scene:
+            if len(units) != len(scene["line_paragraph_ids"]):
+                raise ValueError(f"分镜解析未覆盖剧本全部行：{sid}")
+            for unit in units:
+                unit["paragraph_id"] = scene["line_paragraph_ids"][unit["line_number"]-1]
+        if not units or sid in source_scenes:
+            raise ValueError(f"场次为空或编号重复 {sid}")
+        by_id = {u["unit_id"]:u for u in units}
+        source_scenes[sid] = scene, by_id
+        items = []
+        raw_lines = scene["content"].splitlines()
+        for u in units:
+            # An explicitly tagged action can contain a colon in prose.
+            raw = raw_lines[u["line_number"]-1].lstrip()
+            dialogue = agent._dialogue_parts(u["text"]) if u["is_dialogue"] and not raw.lower().startswith("<action>") else None
+            u["spoken_line"] = u["text"] if dialogue else ""
+            u["speech"] = [speech_item(dialogue[0], dialogue[2], direction=dialogue[1])] if dialogue else []
+            items.append(dict(unit_id=u["unit_id"], text=narrative_text(u["text"]),
+                              quote_options=[dict(quote_index=i, text=q) for i,q in enumerate(
+                                  quote_options(narrative_text(u["text"])), start=1)], spoken_line=u["spoken_line"], speech=u["speech"], is_entry=u["is_entry"]))
+            expected.append((sid,u["unit_id"]))
+        planner_scenes.append(dict(scene_id=sid, location=scene.get("location",scene.get("setting_id","")),
+                                   time=scene.get("time",""), units=items))
+
+    target = episode.get("target_duration_s")
+    if target is None:
+        target = data.get("episode_target_duration_s")
+    brief = data.get("idea") or data.get("user_textbox_input") or ""
+    def check_bounds(seconds):
+        if seconds is None:
+            return
+        if type(seconds) is not int or seconds <= 0:
+            raise ValueError("Episode target must be a positive integer in seconds")
+        lo = len(source_scenes) * caps["min_seconds"]
+        hi = len(expected) * caps["max_seconds"]
+        if not lo <= seconds <= hi:
+            raise EpisodeTimingConflict(f"本集要求 {seconds} 秒，按原文单元、场界及所选模型只能排在 {lo}–{hi} 秒内")
+    check_bounds(target)
+
+    def validate(answer):
+        seconds = answer["episode_target_duration_s"]
+        if target is not None and seconds != target:
+            raise ValueError(f"The specified target is {target} seconds")
+        if target is None and seconds is not None:
+            evidence = answer.get("duration_evidence")
+            if not isinstance(evidence,str) or not evidence.strip() or evidence not in brief:
+                raise ValueError("Quote the explicit duration instruction for this episode, or use null if none was specified")
+        check_bounds(seconds)
+        if answer.get("timing_conflict"):
+            if seconds is None:
+                raise ValueError("No total was specified; allocate seconds at a natural pace")
+            raise EpisodeTimingConflict(f"本集 {seconds} 秒与剧本冲突：{answer['timing_conflict']}")
+        plans = answer["segments"]
+        actual = [(p["scene_id"], uid) for p in plans for uid in p["unit_ids"]]
+        if actual != expected:
+            raise ValueError(f"Cover each unit once in original scene order. Expected {expected}, received {actual}")
+        audio = {}
+        for p in plans:
+            d = p["target_duration_s"]
+            if seconds is None and type(d) in (float, int) and isfinite(d) and d > 0:
+                d = p["target_duration_s"] = max(caps["min_seconds"], min(caps["max_seconds"], ceil(d)))
+            if not p["unit_ids"] or type(d) is not int or not caps["min_seconds"] <= d <= caps["max_seconds"]:
+                raise ValueError("Every segment needs source units and an integer duration within model limits")
+            for row in p.get("embedded_speech", []):
+                uid, speaker = row["unit_id"], row["speaker"]
+                if uid not in p["unit_ids"]:
+                    raise ValueError(f"{p['scene_id']}: speech assigned to {uid!r} must belong to its segment. "
+                                     f"Use these local unit IDs: {p['unit_ids']}. Match each quote to its source unit.")
+                if not isinstance(speaker, str) or not speaker.strip():
+                    raise ValueError(f"{p['scene_id']}/{uid}: identify the speaker for this utterance: {row!r}")
+                unit = source_scenes[p["scene_id"]][1][uid]
+                if unit["spoken_line"]:
+                    # Explicitly attributed source lines already own all audio for this unit.
+                    continue
+                source = narrative_text(unit["text"])
+                words = resolve_utterance(row,source)
+                audio.setdefault((p["scene_id"],uid),[]).append(speech_item(speaker, words, kind=row.get("kind")))
+        total = sum(p["target_duration_s"] for p in plans)
+        if seconds is not None and total != seconds:
+            raise ValueError(f"Segment durations sum to {total} seconds; redistribute to reach {seconds}")
+        for sid,uid in expected:
+            unit = source_scenes[sid][1][uid]
+            if unit["spoken_line"]:
+                continue
+            source = narrative_text(unit["text"])
+            pairs = audio.get((sid,uid),[])
+            cursor = 0
+            for item in pairs:
+                words = item["text"]
+                pos = source.find(words,cursor)
+                if pos < 0:
+                    raise ValueError(f"Duplicate or out-of-order speech in {sid}/{uid}")
+                cursor = pos + len(words)
+            captured = "\0".join(item["text"] for item in pairs)
+            cursor = 0
+            for words in attributed_words(source):
+                pos = captured.find(words,cursor)
+                if pos < 0:
+                    raise ValueError(f"Missing original speech in {sid}/{uid}: {words}")
+                cursor = pos + len(words)
+        speech_load = {}
+        for sid,uid in expected:
+            line = source_scenes[sid][1][uid]["spoken_line"]
+            words = spoken_text(line) if line else " ".join(item["text"] for item in audio.get((sid,uid),[]))
+            speech_load[sid,uid] = speech_seconds(words)
+        estimate = sum(speech_load.values())
+        if seconds is not None and estimate > seconds:
+            busiest = max(speech_load,key=speech_load.get)
+            raise EpisodeTimingConflict(f"本集要求 {seconds} 秒，原声按自然语速估算需约 {estimate:.1f} 秒，"
+                                        f"最长原声单元 {busiest}；已保留原文")
+        for p in plans:
+            load = sum(speech_load[p["scene_id"],uid] for uid in p["unit_ids"])
+            # With no episode deadline, give the original words room before asking
+            # for new cuts. Silent shots still need a visible beat.
+            if seconds is None:
+                natural = ceil(sum(max(1, speech_load[p["scene_id"],uid]) for uid in p["unit_ids"]))
+                p["target_duration_s"] = max(p["target_duration_s"], min(caps["max_seconds"], natural))
+            if load > p["target_duration_s"]:
+                raise ValueError(f"{p['scene_id']}/{p['unit_ids']} needs about {load:.1f} seconds of speech. Reallocate time within the episode.")
+        return plans, seconds, audio
+
+    plans, seconds, audio = validated_ask(agent,data,"segment_plan",validate,capabilities=caps,
+        scene=dict(episode_number=episode["episode_number"], episode_count=len(script.get("episode_plan") or script.get("episodes") or [episode]),
+                   target_duration_s=target, user_brief=brief), scenes=planner_scenes)
+    for (sid,uid),pairs in audio.items():
+        unit = source_scenes[sid][1][uid]
+        unit["speech"] = pairs
+        unit["spoken_line"] = "\n".join(item["speaker"]+": "+item["text"] for item in pairs)
+    return source_scenes, plans, seconds
 
 
 def design_episode(agent, data, episode, script, prior):
     caps = capabilities(data)
     segments, checks = [], {}
+    paragraphs = episode.get("paragraphs")
+    if paragraphs:
+        episode = dict(episode, scenes=screenplay_scenes(agent, data, episode, script["asset_catalog"]))
+    source_scenes, plans, target = plan_episode(agent,data,episode,script,caps)
     visual_rule = render("storyboard","non_graphic") if data.get("non_graphic") else ""
-    for scene in episode["scenes"]:
+    for p in plans:
+        scene, by_id = source_scenes[p["scene_id"]]
+        group = [by_id[k] for k in p["unit_ids"]]
+        scene_info = {k:v for k,v in scene.items() if k not in ("content","line_paragraph_ids")}
+        keys = scene["assets"]
+        if paragraphs:
+            scene_info["paragraph_ids"] = list(dict.fromkeys(u["paragraph_id"] for u in group))
         if visual_rule:
-            scene = dict(scene, visual_rule=visual_rule)
-        _, units = agent._annotate_episode_script(scene["content"], script["characters"], script["settings"])
-        if not units:
-            raise ValueError(f"无法识别场次动作或台词 {scene['scene_id']}")
-        by_id = {u["unit_id"]:u for u in units}
-        assets = {k:script["asset_catalog"][k] for k in scene["assets"]}
-        def validate_plan(plans):
-            if [k for p in plans for k in p["unit_ids"]] != list(by_id):
-                raise ValueError("切段须按顺序覆盖每个原文单元恰好一次")
-            for p in plans:
-                d = p["target_duration_s"]
-                if type(d) is not int or not caps["min_seconds"] <= d <= caps["max_seconds"]:
-                    raise ValueError("target_duration_s 必须为模型所支持的整数秒")
-                if not p["unit_ids"] or any(by_id[k].get("is_entry") for k in p["unit_ids"][1:]):
-                    raise ValueError("入场动作须位于片段开头")
-            return plans
-        plans = validated_ask(agent,data,"segment_plan",validate_plan,capabilities=caps,scene=scene,units=units)
-        for p in plans:
-            duration = p["target_duration_s"]
-            group = [by_id[k] for k in p["unit_ids"]]
-            n,ep = len(segments)+1,episode["episode_number"]
-            def validate_segment(seg):
-                if isinstance(seg, list) and len(seg) == 1:
-                    seg = seg[0]
-                if isinstance(seg, dict) and "shots" not in seg:
-                    nested = [v for v in seg.values() if isinstance(v,dict) and "shots" in v and "visual_plan" in v]
-                    if len(nested) == 1:
-                        seg = nested[0]
-                if not isinstance(seg, dict) or not isinstance(seg.get("shots"), list):
-                    raise ValueError("输出必须为带有非空 shots 数组的分镜对象，包含全部 unit_id")
-                for field in ("first_frame", "last_frame", "keyframes", "panels", "reading_order", "sources"):
-                    if field in seg and field not in seg["visual_plan"]:
-                        seg["visual_plan"][field] = seg.pop(field)
-                for shot in seg["shots"]:
-                    unit = by_id[shot["unit_id"]]
-                    shot["source_text"] = unit["text"]
-                    if visual_rule:
-                        dialogue = agent._dialogue_parts(unit["text"]) if unit["is_dialogue"] else None
-                        shot["spoken_line"] = (dialogue[0] + "：" + dialogue[2]) if dialogue else ""
+            scene_info["visual_rule"] = visual_rule
+        assets = {key: {field: value for field, value in script["asset_catalog"][key].items()
+                        if field not in ("source_refs", "reference_file", "reference_sha256")}
+                  for key in keys}
+        if all("visible_cast" in u for u in group):
+            ids = {c["entity_id"] for u in group for c in u["visible_cast"]}
+            assets = {k: a for k, a in assets.items() if a["group"] != "characters" or a["entity_id"] in ids}
+            scene_info.update(cast_ids=sorted(ids), assets=list(assets))
+        duration = p["target_duration_s"]
+        n,ep = len(segments)+1,episode["episode_number"]
+        def validate_segment(seg):
+            if isinstance(seg, list) and len(seg) == 1:
+                seg = seg[0]
+            if isinstance(seg, dict) and "shots" not in seg:
+                nested = [v for v in seg.values() if isinstance(v,dict) and "shots" in v and "visual_plan" in v]
+                if len(nested) == 1:
+                    seg = nested[0]
+            if not isinstance(seg, dict) or not isinstance(seg.get("shots"), list):
+                raise ValueError("Return a storyboard object with a nonempty shots array covering every unit_id")
+            for field in ("first_frame", "last_frame", "keyframes", "panels", "reading_order", "sources"):
+                if field in seg and field not in seg["visual_plan"]:
+                    seg["visual_plan"][field] = seg.pop(field)
+            returned = [shot.get("unit_id") for shot in seg["shots"]]
+            if returned != p["unit_ids"]:
+                raise ValueError(f"Return one shot for each of {p['unit_ids']} in that order, got {returned}. "
+                                 "Put any extra grid panels inside visual_plan.panels.")
+            for shot in seg["shots"]:
+                unit = by_id[shot["unit_id"]]
+                if paragraphs:
+                    shot["paragraph_id"] = unit["paragraph_id"]
+                shot.pop("visible_cast", None)
+                if "visible_cast" in unit:
+                    shot["visible_cast"] = unit["visible_cast"]
+                shot["source_text"] = unit["text"]
+                shot["spoken_line"] = unit["spoken_line"]
+                shot["speech"] = unit["speech"]
+                shot["speech_separated"] = True
 
-                durations = [float(shot["duration"]) for shot in seg["shots"]]
-                if not durations or any(not isfinite(d) or d <= 0 for d in durations):
-                    raise ValueError("每个镜头必须有正数秒数")
-                # Allocate the integer segment duration in proportion to the designed shot lengths.
-                total = sum(durations)
-                elapsed = 0.0
-                last = 0
-                for shot,weight in zip(seg["shots"],durations):
-                    elapsed += weight
-                    end = round(duration * 1000 * elapsed / total)
-                    shot["duration"] = (end-last) / 1000
-                    last = end
-                seg.update(segment_id=f"seg_{ep:02d}_{n:02d}", episode_number=ep, segment_number=n,
-                           total_duration=duration, scene_id=scene["scene_id"], model=caps["model"],
-                           location=next(a["name"] for a in assets.values() if a["group"]=="settings"),
-                           characters=list(dict.fromkeys(a["name"] for a in assets.values() if a["group"]=="characters")))
-                check_design(seg,group,assets,caps)
-                return seg
-            seg = validated_ask(agent,data,"segment_design",validate_segment,duration=duration,scene=scene,
-                                assets=assets,units=group,capabilities=caps,style=data.get("style",""))
-            checks[seg["segment_id"]] = group,assets
-            segments.append(seg)
-    review = ask(agent,data,"storyboard","staging_continuity",context={"prior":prior,"script":episode["content"],"segments":segments,**({"visual_rule":visual_rule} if visual_rule else {})})
+            durations = [float(shot["duration"]) for shot in seg["shots"]]
+            if not durations or any(not isfinite(d) or d <= 0 for d in durations):
+                raise ValueError("Each shot needs a positive duration")
+            # Project the proposed pacing onto the feasible speech and segment budgets.
+            budget_ms = duration * 1000
+            total = sum(durations)
+            proposed = [weight * budget_ms / total for weight in durations]
+            minimum = [max(1, ceil(1000 * sum(speech_seconds(spoken_text(line))
+                       for line in shot["spoken_line"].splitlines()))) for shot in seg["shots"]]
+            spare = budget_ms - sum(minimum)
+            if spare < 0:
+                raise ValueError(f"{scene['scene_id']}/{p['unit_ids']}: {budget_ms} ms budget, {sum(minimum)} ms required by the source speech")
+            weights = [max(0, ms - lower) for ms,lower in zip(proposed,minimum)]
+            total_weight = sum(weights)
+            elapsed = 0.0
+            previous = 0
+            for shot,lower,weight in zip(seg["shots"],minimum,weights):
+                elapsed += weight
+                end = round(spare * elapsed / total_weight) if total_weight else 0
+                shot["duration"] = (lower + end - previous) / 1000
+                previous = end
+            seg.update(segment_id=f"seg_{ep:02d}_{n:02d}", episode_number=ep, segment_number=n,
+                       total_duration=duration, scene_id=scene["scene_id"], model=caps["model"],
+                       location=next(a["name"] for a in assets.values() if a["group"]=="settings"),
+                       characters=list(dict.fromkeys(a["name"] for a in assets.values() if a["group"]=="characters")))
+            check_design(seg,group,assets,caps)
+            bind_character_sources(seg, assets)
+            return seg
+        seg = validated_ask(agent,data,"segment_design",validate_segment,duration=duration,scene=scene_info,
+                            assets=assets,units=group,capabilities=caps,style=script.get("visual_style") or data.get("style",""))
+        checks[seg["segment_id"]] = group,assets
+        segments.append(seg)
+    from core.harness_hooks import adapter_for
+    memory = adapter_for(data)
+    context = {"prior":prior,"script":episode["content"],"segments":segments,**({"visual_rule":visual_rule} if visual_rule else {})}
+    if memory:
+        script_seq = memory.store.record("script","script",script)
+        selected = memory.assets(agent._session_artifacts(data).get("character_design",{}))
+        evidence, parents = memory.context(segments, selected, script_seq=script_seq)
+        context["memory_context"] = evidence
+        review_key = str(episode["episode_number"])
+        request_seq = memory.store.record("review_request",review_key,
+            dict(prompt=render("storyboard","staging_continuity",context=context), memory_context=evidence,
+                 model=data["llm_model"]), inputs=parents)
+    review = ask(agent,data,"storyboard","staging_continuity",context=context)
+    if memory:
+        decision = memory.store.record("review_response",review_key,review,inputs=[request_seq])
     issues = list(review["issues"])
     for patch in review["patches"]:
         path = patch["path"]
@@ -255,12 +557,18 @@ def design_episode(agent, data, episode, script, prior):
             continue
         candidate = deepcopy(seg)
         try:
-            target = candidate
+            parent = candidate
             for part in path[:-1]:
-                target = target[part]
-            target[path[-1]]=patch["value"]
+                parent = parent[part]
+            parent[path[-1]]=patch["value"]
             check_design(candidate,*checks[seg["segment_id"]],caps)
             seg.update(candidate)
         except (KeyError,IndexError,TypeError,ValueError):
             issues.append(patch)
-    return dict(episode_number=episode["episode_number"],episode_title=episode["act_title"],segments=segments,issues=issues)
+    if memory:
+        for seg in segments:
+            memory.segment(seg, selected, "reviewed", script_seq=script_seq, decision=decision)
+    return dict(episode_number=episode["episode_number"],episode_title=episode["act_title"],segments=segments,issues=issues,
+                **({"scenes":[{k:v for k,v in scene.items() if k not in ("content","line_paragraph_ids")}
+                              for scene in episode["scenes"]]} if paragraphs else {}),
+                target_duration_s=target, planned_duration_s=sum(seg["total_duration"] for seg in segments))

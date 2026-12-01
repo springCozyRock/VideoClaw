@@ -1,11 +1,22 @@
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Literal, Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, PositiveInt
+
+
+class MaterialUse(BaseModel):
+    role: Literal["story", "visual", "both"] = "visual"
+    purpose: str = ""
 
 
 class ProjectStartRequest(BaseModel):
-    idea: str
+    idea: str = ""
+    input_kind: Literal["idea", "story"] = "idea"
+    source_text: Optional[str] = None
     file_path: Optional[str] = None
+    reference_files: list[str] = []
+    material_uses: dict[str, MaterialUse] = {}
+    video_references: dict[str, str] = {}
+    voice_references: dict[str, str] = {}
     style: Optional[str] = None
     video_ratio: Optional[str] = "9:16"
     video_resolution: Optional[str] = "720P"
@@ -22,6 +33,7 @@ class ProjectStartRequest(BaseModel):
     enable_concurrency: Optional[bool] = True
     web_search: Optional[bool] = False
     episodes: Optional[int] = None
+    episode_target_duration_s: Optional[PositiveInt] = None
 
 
 class InterventionRequest(BaseModel):

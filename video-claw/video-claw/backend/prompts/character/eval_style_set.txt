@@ -1,0 +1,20 @@
+<instructions>
+Review all assets together for a coherent visual treatment.
+</instructions>
+
+<inputs>
+Film style: {style}
+Numbered thumbnails (selected marks the current version): {entries}
+</inputs>
+
+<instructions>
+Compare drawing or photographic technique, materials, color and shadows. Allow changes of time, look and subject. Compare body proportions or fixed landmarks across looks; distinguish identity and scene lighting from film style. Compare only candidates that preserve the specified subject or layout when such candidates exist. Shared style concerns rendering technique; each character keeps its assigned anatomy and equipment. Report only clear conflicts. Choose the best existing thumbnail of that asset. Leave fix empty if switching candidates resolves the issue; otherwise state the visible defect and the concrete edit.
+</instructions>
+
+<output_format>
+Return only JSON. An empty issues array means all assets are suitable.
+</output_format>
+
+<example>
+{{"issues":[{{"id":"character_001_00","best":2,"fix":""}},{{"id":"prop_001_00","best":4,"fix":"Keep the hexagonal frame and flatten its highlight to match the setting."}}]}}
+</example>

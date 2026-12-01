@@ -1,0 +1,22 @@
+<instructions>
+The final attached image is the candidate. Earlier images are its references.
+</instructions>
+
+<inputs>
+Brief: {brief}
+Reference purposes: {sources}
+Film style: {style}
+</inputs>
+
+<instructions>
+Inspect the panels in reading_order against each visual_beat. Check action, direction and reveal order across panels. Identify the precise panel with a visible error that obscures identity, spatial relationships or event order.
+Compare linework or photographic texture, materials, coloring and shadows against the project style. Distinguish changes in scene lighting from changes of style. Respect the designated scope of each reference. Check species, looks and fixed landmarks wherever visible.
+</instructions>
+
+<output_format>
+Return only JSON. Give observable evidence in issues and a concrete correction in suggested_fix. Use an empty issues array if the image meets all requirements.
+</output_format>
+
+<example>
+{{"is_acceptable":false,"issues":["The requested visible contact is missing."],"suggested_fix":"Restore contact while keeping the camera position."}}
+</example>

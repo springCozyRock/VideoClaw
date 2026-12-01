@@ -1,0 +1,31 @@
+<instructions>
+Generate a video bounded by two frames. The first image opens the segment and the second defines its final moment.
+</instructions>
+
+<references>
+[Opening and closing frames]
+{bindings}
+</references>
+
+<timeline>
+[Shot timeline]
+{timeline}
+</timeline>
+
+<instructions>
+Begin in the posture, prop positions and framing already visible in the first frame. Follow the shot timing and show who moves, what they contact and how positions change. Change perspective through the specified camera motion or cuts. Have the last action reach the pose, spatial arrangement and composition of the closing frame. Connect the states through performance, without a dissolve or morph between stills.
+</instructions>
+
+<style>
+[Film style]
+{style}
+</style>
+
+<continuity>
+[Continuity]
+{continuity}
+</continuity>
+
+<instructions>
+Keep each spoken line verbatim, in its scripted language and with its original speaker. No subtitles or watermarks.
+</instructions>

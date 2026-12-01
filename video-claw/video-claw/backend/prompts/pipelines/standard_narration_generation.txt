@@ -1,0 +1,19 @@
+<instructions>
+Expand the supplied inspiration into narration for a static short video. Each line is spoken over one image and must convey a clear picture or idea, while the sequence forms a coherent story.
+</instructions>
+
+<inputs>
+Inspiration: {inspiration}
+</inputs>
+
+<instructions>
+Write in the user's requested narration language, otherwise in the language of the source text. Use natural, rhythmic, speakable lines and the sentence-ending punctuation appropriate to that language. Aim for the spoken length of 20 to 45 Chinese characters per line. Omit numbering, shot IDs, bracketed directions and stage notes.
+</instructions>
+
+<output_format>
+Return only valid JSON with a narrations array of exactly {segment_count} strings.
+</output_format>
+
+<example>
+{{"narrations":["She turns back at the station.","This time the train is still there."]}}
+</example>

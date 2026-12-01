@@ -1,0 +1,12 @@
+<inputs>
+Character description: {character_description}
+</inputs>
+
+<instructions>
+Check for a front portrait and complete front, side and rear full-body views of the same character. Hard failures are missing views, a different identity across views, essential age/gender/profession/wardrobe/hair mismatches, severe facial or anatomical distortion or unusable crop, overlays/labels/watermarks/UI, or unreadable exposure/resolution. Assess likeness, hair, clothing, body proportions, angle clarity, unobstructed composition, stylistic fit and stable details. Minor finger imperfections or ordinary lighting are soft issues.
+Score from 1 to 10. With any hard failure, is_acceptable is false and the score cannot exceed 6. Otherwise accept at 7 or above. Return only JSON. List hard and soft issues separately and summarize the most important in issues. If acceptable, leave suggestion empty.
+</instructions>
+
+<example>
+{{"score":8,"hard_failures":[],"soft_issues":[],"issues":[],"is_acceptable":true,"suggestion":""}}
+</example>

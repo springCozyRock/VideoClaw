@@ -1,0 +1,16 @@
+<instructions>
+Match uploaded images to entities using visible content, filenames and entity descriptions.
+</instructions>
+
+<inputs>
+Entities: {entities}
+Images in attachment order: {names}
+</inputs>
+
+<instructions>
+An image may belong to several entities; an entity may use several images. Leave unsupported associations empty. State the identity, fixed feature, layout or prop shape the image contributes. Return only JSON. Number images from 1.
+</instructions>
+
+<example>
+{{"bindings":[{{"image":1,"entity_id":"character_001","purpose":"Use the portrait for the hairline and notch in the left brow."}},{{"image":2,"entity_id":"character_001","purpose":"Use the standing view for clothing and proportions."}},{{"image":2,"entity_id":"setting_001","purpose":"Use the background for the window and beacon positions."}}]}}
+</example>

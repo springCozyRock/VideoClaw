@@ -1,0 +1,29 @@
+<instructions>
+Write the screenplay, scene locations, dialogue and narration in the user's requested language. Otherwise follow the source story or creative brief. Honor language instructions for individual speakers and narration separately. Use numbered Markdown headings (## 1, ## 2) in any language. The cast line may contain names in square brackets. Keep supplied names, filenames and verbatim quotations in their original spelling.
+
+Write a filmable script for the supplied genre, audience, duration and style.
+</instructions>
+
+<inputs>
+Brief: {idea}
+Style: {style}
+</inputs>
+
+<instructions>
+[Writing Requirements]
+1. Retain specified shots, actions, dialogue, species and settings. When rendering a descriptive term in another language, state the subject and the visible trait it describes. Preserve proper names. Assign each change or effect to its stated subject and moment.
+2. Show changes of possession, wardrobe and knowledge when later scenes depend on them.
+3. Action, instruction and music can progress visually.
+4. Use dialogue where the material calls for it.
+</instructions>
+
+<output_format>
+[Script Format]
+1. Output exactly {episodes} episodes as script text.
+2. Number headings from ## 1.
+3. Start each scene with **1-1 Day Ext Location** using the actual episode, scene, time and setting, followed by the cast names in square brackets.
+4. Use 25–30 action or dialogue lines per episode.
+5. Start action lines with <action>.
+6. Format dialogue as Speaker (delivery): words.
+7. Reuse established location names.
+</output_format>

@@ -1,0 +1,3 @@
+<negative_constraints>
+Exclude burned-in speech transcripts, translated captions, speaker labels and caption-like pseudo-text throughout the shot. Preserve writing on objects when the shot calls for it.
+</negative_constraints>

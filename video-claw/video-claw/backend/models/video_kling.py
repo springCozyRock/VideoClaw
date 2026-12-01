@@ -362,6 +362,10 @@ class KlingVideoClient:
         )
 
         # 2. 轮询等待
+        from core.harness_hooks import receipt_listener
+        listener = receipt_listener()
+        if listener is not None:
+            listener(task_id)
         result = self._poll_until_done(task_id)
 
         # 3. 提取视频 URL

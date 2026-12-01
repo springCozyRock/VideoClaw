@@ -1,0 +1,15 @@
+<instructions>
+Extract the title, one-sentence logline, genre and mood of the finished screenplay. Write them in the screenplay's language.
+</instructions>
+
+<source>
+Script: {script_text}
+</source>
+
+<feedback>
+Corrections, if any: {catalog}
+</feedback>
+
+<output_format>
+Return only JSON: {{"title":"The Watch","logline":"A keeper repairs the beacon before the storm arrives.","genre":["Fantasy"],"mood":"Quiet urgency"}}.
+</output_format>

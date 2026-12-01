@@ -1,3 +1,0 @@
-根据所附按时间排列的成片采样画面回答问题。只报告看得见的事实，无法判断写未知。输出 JSON，含 observation、time_s、visible（布尔值）。
-时间点 {times}
-问题 {question}
