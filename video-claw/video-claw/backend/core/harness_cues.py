@@ -1,10 +1,11 @@
 """Production triggers for bound appearance text and persistent setting materials."""
 from copy import deepcopy
 import json
+import re
 from pathlib import Path
 
 from core.production_media import allowed_reference
-from longvideoharness.adaptive import assessment, candidate_version, fingerprint
+from longvideoharness.adaptive import applies_to_segment, assessment, candidate_version, fingerprint
 from longvideoharness.cue_ahead import cue, consume
 from longvideoharness.diagnostics.provider import judge
 from longvideoharness.diagnostics.protocol import MODEL
@@ -117,11 +118,11 @@ def forecast(memory, segments, art, data):
     settings = sorted(a["id"] for a in art.get("character_design",{}).get("settings",[]))
     scope = [[s["segment_id"],s["scene_id"],s["generation_mode"],
               [b["look_id"] for b in s["visual_plan"]["sources"]],
-              [[u["unit_id"],u.get("source_text","")] for u in s["shots"]]] for s in segments]
+              [[u["unit_id"],u.get("source_text",""),u.get("content","")] for u in s["shots"]]] for s in segments]
     def prepare(_):
         notes = anticipate(memory,segments,art,data)
         return dict(notes=[[scene,look,seq] for (scene,look),seq in notes.items()])
-    return cue(memory.store,"forecast",[MODEL,settings,scope,fingerprint(art["script_generation"])],prepare)
+    return cue(memory.store,"forecast",["visual-scope-v2",MODEL,settings,scope,fingerprint(art["script_generation"])],prepare)
 
 
 def scoped_notes(memory,ticket,episode):
@@ -139,8 +140,9 @@ def reference_tickets(memory, seg, rows, art, notes, data):
         note = notes.get((seg["scene_id"],look))
         if not note or look not in settings:
             continue
-        quote = memory.store.get(note)["data"]["summary"]
-        if not quote:
+        requirement = memory.store.get(note)["data"]
+        quote = requirement["summary"]
+        if not quote or not applies_to_segment(requirement,seg):
             continue
         asset = settings[look]
         paths = dict.fromkeys([row.get("selected"), *row.get("versions",[]),asset.get("selected"),*asset.get("versions",[])])
@@ -212,8 +214,20 @@ def submission_guard(memory, decision, edits, segment):
     from hashlib import sha256
     versions = [memory.store.get(c["candidate"])["data"] for c in decision["choices"]]
     def validate(request):
-        if any(e["before"] in request["prompt"] for e in edits):
-            raise ValueError("Submitted prompt still contains a superseded storyboard phrase")
+        if edits:
+            match = re.search(r"<timeline>(.*?)</timeline>", request["prompt"], re.S)
+            timeline_text = match.group(1) if match else request["prompt"]
+            blocks = dict(re.findall(r"(?ms)^Shot (\d+) \[[^\]\n]+\][ \t]*(.*?)(?=^Shot \d+ \[|\Z)", timeline_text))
+            for shot in segment["shots"]:
+                for edit in (e for e in edits if e["unit"] == shot["unit_id"]):
+                    block = blocks.get(str(shot["shot_number"]))
+                    if block is None and len(segment["shots"]) == 1:
+                        block = timeline_text
+                    if block is None:
+                        if edit["before"] in timeline_text:
+                            raise ValueError("Cannot localize the corrected shot in the submitted timeline")
+                    elif edit["before"] in re.split(r"\n(?:Performance|Audio only):", block, maxsplit=1)[0].replace(edit["after"], "", 1):
+                        raise ValueError("Submitted shot still contains a superseded storyboard phrase")
         paths = request.get("reference_image_paths") or []
         if len(paths)!=len(versions) or any(memory.media(p)!=v["media"] or
                 sha256(Path(v["media"]).read_bytes()).hexdigest()!=v["sha256"] for p,v in zip(paths,versions)):
@@ -229,7 +243,7 @@ array containing id, status (match, conflict, unclear), frame_ids (exact visible
 and observation. Use unclear for absent evidence."""
 
 
-def review_render(memory, segment, clip_version, edits, reference_jobs, decision):
+def review_render(memory, segment, clip_version, edits, reference_jobs, decision, *, repaired_requirements=()):
     from longvideoharness.diagnostics.native import contact_sheet, filehash, frames
     store = memory.store
     patch = store.latest("cue_text_patch",fingerprint(segment))
@@ -255,6 +269,8 @@ def review_render(memory, segment, clip_version, edits, reference_jobs, decision
             edit = store.get(d["command"])["data"]
             targets.append(dict(id="t"+str(len(targets)),scope=choices[slot]["look"],requirement=edit["requirement"]))
             parents.append(seq)
+    for repair in repaired_requirements:
+        targets.append(dict(id="t"+str(len(targets)),scope=repair["look"],requirement=repair["requirement"]))
     if not targets:
         return
     path = Path(store.get(clip_version)["data"]["media"])
@@ -279,3 +295,72 @@ def review_render(memory, segment, clip_version, edits, reference_jobs, decision
                     segment=segment["segment_id"],results=result,targets=targets),inputs=[evidence])
         return dict(note=note,review=evidence)
     return cue(store,"readout",[OUTCOME,MODEL,parents,targets,stat.st_size,stat.st_mtime_ns],observe)
+
+
+class SegmentChecks:
+    """Schedule selected-clip work and publish its outcome before completing the stage."""
+
+    def __init__(self, memory, catalog, spatial):
+        self.store = memory.store
+        self.catalog = catalog
+        self.spatial = spatial
+        self.observations = {}
+        self.reviews = []
+        self.requires_review = False
+        self.wait_seconds = 0.0
+
+    def selected(self, seg, clip, selection):
+        if self.spatial:
+            from longvideoharness.adapters.spatial_videoclaw import observation_ticket, participants
+            ticket = observation_ticket(self.store,seg,selection,catalog=self.catalog)
+            clip["spatial_observation"] = dict(status="pending", task=ticket[0])
+            self.observations[(seg["episode_number"],seg["segment_number"])] = (
+                ticket,clip,set(participants(seg,self.catalog)[0]))
+
+    def review(self, clip, ticket):
+        clip["output_review"] = dict(status="not_applicable")
+        if ticket:
+            clip["output_review"] = dict(status="pending", task=ticket[0])
+            self.reviews.append((ticket,clip))
+
+    def resolve(self, ticket, clip, field):
+        from time import monotonic
+        if clip[field]["status"] != "pending":
+            return
+        start = monotonic()
+        try:
+            value = consume(self.store,ticket,clip["id"])
+            detail = dict(status="complete", task=ticket[0], **value)
+            if field == "output_review":
+                detail["results"] = self.store.get(value["review"])["data"]["results"]
+                if any(r["status"] == "conflict" for r in detail["results"]):
+                    detail["status"] = "conflict"
+        except Exception as exc:
+            detail = dict(status="failed",task=ticket[0],error=type(exc).__name__,reason=str(exc)[:300])
+        clip[field] = detail
+        self.wait_seconds += monotonic() - start
+        if detail["status"] in ("failed", "conflict"):
+            self.requires_review = True
+
+    def opening(self, seg, prompt):
+        from longvideoharness.adapters.spatial_videoclaw import opening, participants
+        prior = self.observations.get((seg["episode_number"],seg["segment_number"]-1))
+        if prior and prior[1]["scene_id"] == seg["scene_id"] and prior[2].intersection(participants(seg,self.catalog)[0]):
+            self.resolve(prior[0], prior[1], "spatial_observation")
+            if prior[1]["spatial_observation"]["status"] == "failed":
+                return [], []
+        return opening(self.store,seg,prompt,catalog=self.catalog)
+
+    def finish(self):
+        from time import monotonic
+        from longvideoharness.spatial import export_memory
+        for ticket, clip, _ in self.observations.values():
+            self.resolve(ticket,clip,"spatial_observation")
+        for ticket, clip in self.reviews:
+            self.resolve(ticket,clip,"output_review")
+        start = monotonic()
+        if self.observations:
+            export_memory(self.store)
+        return dict(status="needs_review" if self.requires_review else "complete",
+                    observations=len(self.observations),reviews=len(self.reviews),
+                    wait_seconds=round(self.wait_seconds,3),export_seconds=round(monotonic()-start,3))

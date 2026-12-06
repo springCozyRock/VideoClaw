@@ -52,7 +52,7 @@ def _build_session(max_retries: int = 3, proxy: str = "") -> requests.Session:
         total=max_retries,
         backoff_factor=1,
         status_forcelist=[502, 503, 504],
-        allowed_methods=["GET", "POST"],
+        allowed_methods=["GET"],
     )
     adapter = _TLSAdapter(max_retries=retry)
     session.mount("https://", adapter)
@@ -219,7 +219,8 @@ class KlingVideoClient:
 
         logger.info(f"KlingVideoClient: 提交任务 model={model_name}, mode={mode}, duration={clamped}s, aspect_ratio={body.get('aspect_ratio')}, sound={body.get('sound', 'off')}")
 
-        resp = self._session.post(url, json=body, headers=headers, timeout=300)
+        from core.video_submission import submit_once
+        resp = submit_once(lambda: self._session.post(url, json=body, headers=headers, timeout=300, allow_redirects=False), prompt=prompt)
         if not resp.ok:
             try:
                 err_body = resp.json()
@@ -362,10 +363,10 @@ class KlingVideoClient:
         )
 
         # 2. 轮询等待
-        from core.harness_hooks import receipt_listener
-        listener = receipt_listener()
-        if listener is not None:
-            listener(task_id)
+        from core.video_submission import wait_for_accepted
+        return wait_for_accepted(self, task_id, save_path)
+
+    def resume_video(self, task_id, save_path):
         result = self._poll_until_done(task_id)
 
         # 3. 提取视频 URL

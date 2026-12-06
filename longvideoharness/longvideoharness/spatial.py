@@ -119,8 +119,8 @@ def export_memory(store):
     root.mkdir(exist_ok=True)
     with (root/"export.lock").open("a") as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
-        cutoff, rows = _snapshot(store,None)
-        snapshot = root / str(cutoff)
+        _, rows = _snapshot(store,None)
+        snapshot = root / _name(json.dumps([row["seq"] for row in rows]))
         if not snapshot.exists():
             with tempfile.TemporaryDirectory(dir=root) as temp:
                 folder = Path(temp)/"memory"

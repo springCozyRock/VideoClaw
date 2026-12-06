@@ -159,6 +159,7 @@ class VideoClaw:
         from ..adaptive import prepare_scene
         settings = {r["id"] for r in artifacts.get("character_design",{}).get("settings",[])}
         groups = {}
+        visuals = {}
         for seg in segments:
             if seg["generation_mode"] != "multiref2v":
                 continue
@@ -168,13 +169,16 @@ class VideoClaw:
                     scope = (seg["scene_id"],look)
                     sources = groups.setdefault(scope,{})
                     for shot in seg["shots"]:
-                        sources[seg["segment_id"]+"/"+shot["unit_id"]] = shot.get("source_text","")
+                        uid = seg["segment_id"]+"/"+shot["unit_id"]
+                        sources[uid] = shot.get("source_text","")
+                        visuals[uid] = shot.get("content","")
         script = self.store.record("script","script",artifacts["script_generation"])
-        return {scope:prepare_scene(self.store,*scope,sources,extract,model,[script])
+        return {scope:prepare_scene(self.store,*scope,sources,extract,model,[script],
+                                    visuals={k:visuals[k] for k in sources})
                 for scope,sources in groups.items()}
 
     def select_context(self, seg, rows, artifacts, notes, inspect, model, eligible, *, protocol=None):
-        from ..adaptive import candidate_version, decide
+        from ..adaptive import applies_to_segment, candidate_version, decide
         assets = {r["id"]:r for group in ("characters","settings","props")
                   for r in artifacts["character_design"].get(group,[])}
         slots = []
@@ -212,7 +216,8 @@ class VideoClaw:
                 origins.append(self.store.record("reference_origin",str(version),
                     dict(look=look,path=path,record=native),inputs=parents))
             slots.append(dict(id=row["id"],look=look,candidates=versions,origins=origins))
-        scoped = {look:seq for (scene,look),seq in notes.items() if scene==seg["scene_id"]}
+        scoped = {look:seq for (scene,look),seq in notes.items() if scene==seg["scene_id"]
+                  and applies_to_segment(self.store.get(seq)["data"], seg)}
         return decide(self.store,seg,board,slots,scoped,inspect,model,**({"protocol":protocol} if protocol else {}))
 
     def at_time(self, episode, seconds):

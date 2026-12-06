@@ -72,10 +72,10 @@ class SeedanceVideoClient:
         task_id = self._submit_task(prompt, image_path, model, duration, **kwargs)
         
         # 2. 轮询等待
-        from core.harness_hooks import receipt_listener
-        listener = receipt_listener()
-        if listener is not None:
-            listener(task_id)
+        from core.video_submission import wait_for_accepted
+        return wait_for_accepted(self, task_id, save_path)
+
+    def resume_video(self, task_id, save_path):
         video_url = self._poll_until_done(task_id)
         
         # 3. 下载视频
@@ -117,13 +117,14 @@ class SeedanceVideoClient:
                 payload[key] = kwargs[key]
 
         logger.info(f"SeedanceVideoClient: 提交任务 model={model}, duration={duration}s")
-        resp = requests.post(
+        from core.video_submission import submit_once
+        resp = submit_once(lambda: requests.post(
             url,
             headers=self._headers(),
             json=payload,
             timeout=self.timeout,
-            proxies=Config.requests_proxies("ark"),
-        )
+            proxies=Config.requests_proxies("ark"), allow_redirects=False,
+        ), prompt=prompt)
         
         if not resp.ok:
             logger.error(f"Seedance 提交失败: {resp.text}")

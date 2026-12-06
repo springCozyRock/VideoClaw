@@ -7,7 +7,7 @@ from ..diagnostics.provider import judge
 from ..diagnostics.protocol import MODEL
 from ..spatial import NEEDS, record_segment
 
-VERSION = "opening-v1"
+VERSION = "opening-v2"
 FIELDS = """Return {"facts":[{"subject":"participant ID","roles":{"participant ID":"role"},
 "need":"blocking or interaction","text":"one concise sentence naming the subject in English",
 "evidence":"one supplied ID","state":"allowed state","quote":"exact source substring for plans"}]}.
@@ -29,12 +29,30 @@ def cast(seg):
     return {n:n for n in seg.get("characters",[]) if isinstance(n,str) and n.strip()}
 
 
-def observe(store, seg, selection, call=judge):
+def participants(seg, catalog=None):
+    labels = cast(seg)
+    types = dict.fromkeys(labels, "characters")
+    for binding in seg.get("visual_plan", {}).get("sources", []):
+        look = binding.get("look_id", "")
+        asset = (catalog or {}).get(look, {})
+        group = asset.get("group")
+        if not group:
+            if look.startswith(("set_", "setting_")):
+                group = "settings"
+            elif look.startswith("prop_"):
+                group = "props"
+        if group in ("props", "settings"):
+            labels[look] = asset.get("name") or binding.get("purpose") or look
+            types[look] = group
+    return labels, types
+
+
+def observation_ticket(store, seg, selection, call=judge, catalog=None):
     selected = store.get(selection)
     if selected["kind"] != "clip_selection" or selected["key"] != seg["segment_id"]:
         raise ValueError("Expected selected clip version for this segment")
     board = store.record("spatial_board",seg["segment_id"],seg)
-    people = cast(seg)
+    people, entity_types = participants(seg, catalog)
     def run(_):
         evidence, images, sources = {}, [], {}
         for n,(seconds,path) in enumerate(frames(selected["data"]["media"],store.path.parent/"spatial_frames")):
@@ -46,12 +64,6 @@ def observe(store, seg, selection, call=judge):
                 key=f"S{n}"
                 sources[key]=shot["source_text"]
                 evidence[key]=dict(seq=board,role="source",text=sources[key])
-        entity_types={k:"characters" for k in people}
-        for binding in seg.get("visual_plan",{}).get("sources",[]):
-            look=binding.get("look_id","")
-            if look.startswith(("prop_", "set_")):
-                people[look]=binding.get("purpose") or look
-                entity_types[look]="props" if look.startswith("prop_") else "settings"
         labels="\nParticipants: "+json.dumps(people,ensure_ascii=False)
         facts=[]
         if people and images:
@@ -62,11 +74,15 @@ def observe(store, seg, selection, call=judge):
         seq=record_segment(store,scene=seg["scene_id"],position=[seg["episode_number"],seg["segment_number"]],
                            participants=people, entity_types=entity_types, facts=facts,evidence=evidence,parents=[selection,board])
         return dict(seq=seq)
-    return consume(store,cue(store,"spatial-observe",[VERSION,MODEL,selection,board],run),seg["segment_id"])["seq"]
+    return cue(store,"spatial-observe",[VERSION,MODEL,selection,board,people,entity_types],run)
 
 
-def opening(store, seg, prompt, call=judge):
-    query=store.retrieve(task="segment_opening",scene=seg["scene_id"],entities=cast(seg),
+def observe(store, seg, selection, call=judge):
+    return consume(store,observation_ticket(store,seg,selection,call),seg["segment_id"])["seq"]
+
+
+def opening(store, seg, prompt, call=judge, catalog=None):
+    query=store.retrieve(task="segment_opening",scene=seg["scene_id"],entities=participants(seg,catalog)[0],
                          position=[seg["episode_number"],seg["segment_number"]],need=NEEDS,budget=16000)
     choices={}
     for row in query["items"]:

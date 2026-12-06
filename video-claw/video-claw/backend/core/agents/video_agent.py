@@ -67,6 +67,9 @@ class VideoDirectorAgent(AgentInterface):
             client.generate_video(prompt=prompt, model=model, **kwargs)
             return prompt, None, None
         except Exception as exc:
+            from core.video_submission import SubmissionUncertain, current
+            if isinstance(exc, SubmissionUncertain) or (current() and current().marker.exists()):
+                raise
             from .doctor_agent import DoctorAgent
 
             doctor = DoctorAgent(llm_model=llm_model)

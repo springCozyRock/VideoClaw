@@ -49,6 +49,35 @@ class PipelineTest(TestCase):
     def test_four_modes_through_agents_and_cut(self):
         self.run_modes(False)
 
+    def test_four_modes_with_adaptive_spatial_harness(self):
+        from longvideoharness.adapters import spatial_videoclaw
+        root = str(Path("memory").resolve())
+        def judge(prompt, images):
+            if '"edits"' in prompt:
+                return {"edits":[]}
+            if '"facts"' in prompt:
+                return {"facts":[]}
+            if '"use"' in prompt:
+                return {"use":[]}
+            return {"unit":None,"quote":None,"visible_units":[]}
+        original = spatial_videoclaw.observation_ticket
+        def observe(*args, **kwargs):
+            return original(*args,call=judge,**kwargs)
+        with mock.patch.dict(os.environ,{"LONGVIDEOHARNESS_ROOT":root,"LONGVIDEOHARNESS_POLICY":"adaptive",
+                                         "LONGVIDEOHARNESS_SPATIAL":"1"}), mock.patch(
+                "longvideoharness.diagnostics.provider.judge",side_effect=judge), mock.patch(
+                "core.harness_cues.judge",side_effect=judge), mock.patch.object(
+                spatial_videoclaw,"observation_ticket",side_effect=observe), mock.patch(
+                "config.project_dashscope_key",return_value="offline"):
+            self.run_modes(False)
+        video = self.data["_session_artifacts"]["video_generation"]
+        self.assertEqual(video["harness_checks"]["status"],"complete")
+        self.assertEqual(video["harness_checks"]["observations"],4)
+        self.assertTrue(all(c["spatial_observation"]["status"]=="complete" for c in video["clips"]))
+        views = Path(root)/self.data["session_id"]/"spatial_views"
+        self.assertTrue((views/"current"/"profile.md").is_file())
+        self.assertEqual(len([p for p in views.iterdir() if p.is_dir() and not p.is_symlink()]),1)
+
     def test_non_graphic_handoff(self):
         self.data.update(non_graphic=True)
         self.run_modes(True)

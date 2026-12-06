@@ -26,6 +26,7 @@ except ImportError:
 import requests
 from requests import exceptions as requests_exceptions
 from config import Config
+from core.video_submission import SubmissionUncertain, current, submit_once
 
 logger = logging.getLogger(__name__)
 
@@ -198,11 +199,7 @@ class DashscopeVideoClient:
                 media.extend({"type": "reference_audio", "url": self._to_media_url(path)} for path in voices)
             kwargs = dict(api_key=self.api_key,model=model,prompt=prompt,media=media,duration=duration,
                           resolution=resolution or "720P",ratio=video_ratio,watermark=watermark)
-            from core.harness_hooks import single_submit
-            if single_submit():
-                rsp = VideoSynthesis.async_call(**kwargs)
-            else:
-                rsp = self._with_network_retry("submit task", lambda: VideoSynthesis.async_call(**kwargs))
+            rsp = submit_once(lambda: VideoSynthesis.async_call(**kwargs), prompt=prompt)
         elif self._is_reference_to_video_model(model):
             media = self._build_reference_to_video_media(
                 image_path=image_path,
@@ -235,10 +232,7 @@ class DashscopeVideoClient:
             if seed is not None:
                 call_kwargs["seed"] = seed
 
-            rsp = self._with_network_retry(
-                "submit task",
-                lambda: VideoSynthesis.call(**call_kwargs),
-            )
+            rsp = submit_once(lambda: VideoSynthesis.call(**call_kwargs), prompt=prompt)
         elif self._is_video_edit_model(model):
             media = self._build_video_edit_media(
                 video_path=first_clip_path,
@@ -266,10 +260,7 @@ class DashscopeVideoClient:
             if seed is not None:
                 call_kwargs["seed"] = seed
 
-            rsp = self._with_network_retry(
-                "submit task",
-                lambda: VideoSynthesis.call(**call_kwargs),
-            )
+            rsp = submit_once(lambda: VideoSynthesis.call(**call_kwargs), prompt=prompt)
         elif model.startswith("wan2.7") or "happyhorse" in model:
             # wan2.7 series use the new API format with 'media'
             media = self._build_media(
@@ -301,10 +292,7 @@ class DashscopeVideoClient:
             if seed is not None:
                 call_kwargs["seed"] = seed
 
-            rsp = self._with_network_retry(
-                "submit task",
-                lambda: VideoSynthesis.call(**call_kwargs),
-            )
+            rsp = submit_once(lambda: VideoSynthesis.call(**call_kwargs), prompt=prompt)
         else:
             # Older models (wan2.1, wan2.6 etc.) use 'img_url' and 'shot_type'
             if not image_path:
@@ -331,12 +319,14 @@ class DashscopeVideoClient:
             if seed is not None:
                 call_kwargs["seed"] = seed
 
-            rsp = self._with_network_retry(
-                "submit task",
-                lambda: VideoSynthesis.call(**call_kwargs),
-            )
+            rsp = submit_once(lambda: VideoSynthesis.call(**call_kwargs), prompt=prompt)
 
         if rsp.status_code != HTTPStatus.OK:
+            if rsp.status_code in (400, 401, 403, 422) and not self._extract_task_id(rsp):
+                if current():
+                    current().marker.unlink(missing_ok=True)
+            else:
+                raise SubmissionUncertain(f"Video receipt unresolved (status {rsp.status_code})")
             raise RuntimeError(
                 f"万象视频 API 错误: status={rsp.status_code}, "
                 f"code={rsp.code}, message={rsp.message}"
@@ -347,19 +337,27 @@ class DashscopeVideoClient:
             task_id = self._extract_task_id(rsp)
             task_status = self._extract_task_status(rsp)
             if not task_id:
-                raise RuntimeError(
+                raise SubmissionUncertain(
                     "万象视频 API 未返回 video_url 或 task_id，无法查询结果: "
                     f"status={rsp.status_code}, code={rsp.code}, message={rsp.message}, "
                     f"task_status={task_status}"
                 )
 
+            if current():
+                current().save(state="accepted", task_id=task_id)
             from core.harness_hooks import receipt_listener
             listener = receipt_listener()
             if listener is not None:
                 listener(task_id)
             logger.info(f"DashscopeVideoClient: 任务已提交 task_id={task_id}, status={task_status}; 等待生成完成...")
-            return self.resume_video(task_id, save_path, submitted=rsp)
-        return self._download_video(video_url, save_path)
+            try:
+                return self.resume_video(task_id, save_path, submitted=rsp)
+            except Exception as exc:
+                raise SubmissionUncertain(f"Accepted video task {task_id} needs recovery") from exc
+        try:
+            return self._download_video(video_url, save_path)
+        except Exception as exc:
+            raise SubmissionUncertain("Accepted video download failed") from exc
 
     def resume_video(self, task_id, save_path, *, submitted=None):
         rsp = self._with_network_retry(
@@ -393,10 +391,16 @@ class DashscopeVideoClient:
         if resp.status_code != 200:
             raise RuntimeError(f"视频下载失败: HTTP {resp.status_code}")
 
-        with open(save_path, 'wb') as f:
-            for chunk in resp.iter_content(chunk_size=8192):
-                if chunk:
-                    f.write(chunk)
+        from tempfile import NamedTemporaryFile
+        with resp, NamedTemporaryFile(dir=os.path.dirname(save_path), delete=False) as f:
+            try:
+                for chunk in resp.iter_content(chunk_size=8192):
+                    if chunk:
+                        f.write(chunk)
+            except BaseException:
+                os.unlink(f.name)
+                raise
+        os.replace(f.name, save_path)
 
         logger.info(f"DashscopeVideoClient: 视频已保存: {save_path}")
         return video_url

@@ -5,7 +5,7 @@ from pathlib import Path
 import sqlite3
 
 from . import Harness
-from .adapters.spatial_videoclaw import observe, opening
+from .adapters.spatial_videoclaw import observe, opening, participants
 from .diagnostics.native import ancestors
 from .learning import submitted_request
 from .spatial import export_memory
@@ -46,7 +46,7 @@ def replay(archive, episode_seq, ordinal, folder):
     selection=store.record("clip_selection",previous["segment_id"],dict(media=clip["data"]["media"]),inputs=[origin])
     observe(store,previous,selection)
     seg=target["data"]
-    query=store.retrieve(task="segment_opening",scene=seg["scene_id"],entities=seg["characters"],
+    query=store.retrieve(task="segment_opening",scene=seg["scene_id"],entities=participants(seg)[0],
                          position=[seg["episode_number"],seg["segment_number"]],budget=16000)
     prompt=request["data"].get("prompt")
     if not prompt:

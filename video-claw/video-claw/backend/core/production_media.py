@@ -685,7 +685,23 @@ def observe(agent,data,file,duration,question):
         return read_json(VLM().query(prompt,image_paths=[p[1] for p in pictures],model=data["vlm_model"]))
 
 
-def videos(agent,data,iv,*,segment_id=None):
+def usable_video(path):
+    if not path or not Path(path).is_file():
+        return False
+    probe = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0",
+                            "-show_entries", "stream=codec_type", "-of", "csv=p=0", str(path)],
+                           capture_output=True, text=True)
+    return probe.returncode == 0 and probe.stdout.strip() == "video"
+
+
+def videos(agent, data, iv, *, segment_id=None):
+    folder = Path(agent._video_base(safe_key(data["session_id"])))
+    with exclusive(folder):
+        return _videos(agent, data, iv, segment_id=segment_id)
+
+
+def _videos(agent,data,iv,*,segment_id=None):
+    from core.video_submission import Submission, SubmissionUncertain
     from models.video_client import VideoClient
     from core.harness_hooks import adapter_for, adaptive_enabled, TracedClient
     memory = adapter_for(data)
@@ -695,9 +711,10 @@ def videos(agent,data,iv,*,segment_id=None):
     rows=art["reference_generation"]["scenes"]
     clips=[]
     spatial = adaptive and os.getenv("LONGVIDEOHARNESS_SPATIAL") == "1"
-    if spatial:
-        from longvideoharness.adapters.spatial_videoclaw import observe as observe_spatial, opening
-        from longvideoharness.spatial import export_memory
+    checks = None
+    if adaptive:
+        from core.harness_cues import SegmentChecks
+        checks = SegmentChecks(memory, art.get("script_generation", {}).get("asset_catalog", {}), spatial)
     if adaptive:
         from core.harness_cues import IMAGE, judge, review_render, apply_text, forecast, scoped_notes, reference_tickets, resolve_references, text_ticket, submission_guard
         from longvideoharness.diagnostics.protocol import MODEL
@@ -719,8 +736,10 @@ def videos(agent,data,iv,*,segment_id=None):
             folder=Path(agent._video_base(safe_key(data["session_id"])))
             folder.mkdir(parents=True,exist_ok=True)
             state=folder/(key+".json")
-            if state.is_file() and not clip.get("signature"):
-                clip.update(json.loads(state.read_text()))
+            if state.is_file():
+                saved = json.loads(state.read_text())
+                if saved.get("signature") != clip.get("signature") or not clip.get("selected"):
+                    clip.update(saved)
             selected=iv.get("selected_clips",{}).get(key)
             if selected:
                 if selected not in clip["versions"]:
@@ -758,14 +777,21 @@ def videos(agent,data,iv,*,segment_id=None):
                             if path not in clip.setdefault("versions",[]):
                                 clip["versions"].append(path)
                             clip.setdefault("records",{})[path]=result_event["native"]
-                            if not clip.get("selected"):
-                                clip["selected"]=path
+                            clip["selected"] = path
+                            if not usable_video(path):
+                                clip.update(status="waiting", selected="", missing_video=path)
+                                clips.append(clip)
+                                continue
                             clip.update(status="done",description=timeline(seg,edit),
                                         harness_decision=memory.store.get(finished["inputs"][0])["data"]["decision"])
                             clip.pop("missing_references",None)
                             version=memory.store.latest("clip_version",memory.media(clip["selected"]))
                             if version:
-                                memory.store.record("clip_selection",key,dict(media=memory.media(clip["selected"])),inputs=[version])
+                                selection = memory.store.record("clip_selection",key,dict(media=memory.media(path)),inputs=[version])
+                                checks.selected(seg,clip,selection)
+                                verified = memory.store.get(clip["harness_decision"])["data"]
+                                checks.review(clip, review_render(memory,seg,version,edits,{},dict(verified,seq=clip["harness_decision"]),
+                                    repaired_requirements=decision["missing"]))
                             save_record(state,clip)
                     clip.setdefault("selected","")
                     agent._report_progress("视频生成",key,None,data={"asset_complete":dict(type="clips",**clip)})
@@ -783,7 +809,7 @@ def videos(agent,data,iv,*,segment_id=None):
             if injected:
                 prompt += "\n<references>\n[Visual references used in this segment]\n" + "\n".join(injected) + "\n</references>"
             if spatial:
-                constraints, spatial_inputs = opening(memory.store,seg,prompt)
+                constraints, spatial_inputs = checks.opening(seg,prompt)
                 evidence.extend(spatial_inputs)
                 if constraints:
                     prompt += "\n<opening_state>\n" + "\n".join(constraints) + "\n</opening_state>"
@@ -791,27 +817,46 @@ def videos(agent,data,iv,*,segment_id=None):
                 validate_submission(dict(params,prompt=prompt))
             sig=signature([prompt,params,seg.get("observation_question")] + (
                 [[c["candidate"] for c in decision["choices"]]] if decision else []))
-            if key in iv.get("regenerate_clips",[]) or not clip.get("selected") or sig!=clip.get("signature"):
+            receipt = folder / (key + "_" + sig + ".pending")
+            outstanding = [p for p in folder.glob(key + "_*.pending") if p != receipt]
+            if outstanding:
+                raise SubmissionUncertain(f"Earlier video submission needs reconciliation: {outstanding[0]}")
+            regenerate = key in iv.get("regenerate_clips", [])
+            if (not regenerate and not receipt.exists() and sig == clip.get("signature")
+                    and (clip.get("selected") or clip.get("missing_video"))
+                    and not usable_video(clip.get("selected") or clip["missing_video"])):
+                clip.update(status="waiting", missing_video=clip.get("selected") or clip["missing_video"], selected="")
+                clips.append(clip)
+                continue
+            if clip.get("missing_video") and not clip.get("selected") and usable_video(clip["missing_video"]):
+                clip.update(selected=clip.pop("missing_video"),status="done")
+            if regenerate or receipt.exists() or not clip.get("selected") or sig!=clip.get("signature"):
                 agent._check_cancel()
                 folder=Path(agent._video_base(data["session_id"]))
                 folder.mkdir(parents=True,exist_ok=True)
                 path=str(folder/f"{key}_{uuid4().hex}.mp4")
-                receipt=folder/(key+"_"+sig+".pending")
-                with receipt.open("x") as stream:
-                    stream.write(path)
+                journal = Submission(receipt, path)
+                journal.recover_legacy(memory.store if memory else None)
+                path = journal.entry["path"]
                 if adaptive and params["model"].startswith("wan"):
                     from config import project_dashscope_key
                     client = VideoClient(dashscope_api_key=project_dashscope_key())
                 else:
                     client = VideoClient()
+                raw_client = client
                 if memory:
                     parents = memory.video_inputs(seg,materials)
                     context_seq = memory.store.record("video_context",key,
                         dict(text=injected,media=[r["selected"] for r in materials]),inputs=parents+evidence)
                     client = TracedClient(client, memory, key, [context_seq],validate_submission)
-                used,_,rewrite=agent._generate_video_with_doctor(client,prompt=prompt,model=params["model"],
-                    llm_model=data["llm_model"],context=dict(segment_id=key,mode=seg["generation_mode"]),
-                    save_path=path,**{k:v for k,v in params.items() if k!="model"})
+                def generate(destination):
+                    return agent._generate_video_with_doctor(client, prompt=prompt, model=params["model"],
+                        llm_model=data["llm_model"], context=dict(segment_id=key,mode=seg["generation_mode"]),
+                        save_path=destination, **{k:v for k,v in params.items() if k!="model"})
+                used, rewrite = journal.run(raw_client, generate, params["model"])
+                if not usable_video(path):
+                    journal.save(state="accepted" if journal.entry.get("task_id") else "unknown")
+                    raise SubmissionUncertain(f"Rendered video is missing or invalid: {path}")
                 record=dict(segment_id=key,scene_id=seg["scene_id"],mode=seg["generation_mode"],params=params,
                             original_prompt=prompt,submitted_prompt=used,rewrite=rewrite,
                             materials=[dict(id=r["id"],role=r["role"],selected=r["selected"],brief=r["brief"]) for r in materials])
@@ -820,16 +865,20 @@ def videos(agent,data,iv,*,segment_id=None):
                         record["observation"]=observe(agent,data,path,seg["total_duration"],seg["observation_question"])
                     except Exception as exc:
                         record["observation"]=dict(visible=False,error=str(exc))
-                clip.setdefault("versions",[]).append(path)
+                if path not in clip.setdefault("versions",[]):
+                    clip["versions"].append(path)
                 clip.setdefault("records",{})[path]=record
                 clip.update(selected=path,signature=sig,status="done")
-                save_record(state,clip)
-                receipt.unlink()
+                clip.pop("missing_video",None)
                 if memory:
                     media = memory.media(path)
                     seq = memory.store.record("video_result",key,dict(media=media,native=record),
-                                              inputs=client.success)
+                                              inputs=client.success or (
+                                                  [journal.entry["attempt"]] if journal.entry.get("store")==str(memory.store.path)
+                                                  else [context_seq]))
                     memory.store.record("clip_version",media,dict(media=media),inputs=[seq])
+                save_record(state,clip)
+                receipt.unlink()
             if memory and clip.get("selected"):
                 media = memory.media(clip["selected"])
                 version = memory.store.latest("clip_version",media)
@@ -837,17 +886,20 @@ def videos(agent,data,iv,*,segment_id=None):
                     version = memory.store.record("clip_version",media,
                         dict(media=media,native=clip.get("records",{}).get(clip["selected"])))
                 selection_seq = memory.store.record("clip_selection",key,dict(media=media),inputs=[version])
-                if spatial:
-                    observe_spatial(memory.store,seg,selection_seq)
-                    export_memory(memory.store)
+                if checks:
+                    checks.selected(seg,clip,selection_seq)
                 if decision and decision["ready"]:
-                    review_render(memory,seg,version,edits,references,decision)
+                    checks.review(clip,review_render(memory,seg,version,edits,references,decision))
             clip["description"] = timeline(seg, edit)
             clips.append(clip)
             agent._report_progress("视频生成",key,None,data={"asset_complete":dict(type="clips",**clip)})
     if segment_id is not None and not clips:
         raise ValueError("Unknown segment "+segment_id)
     stage = result(data,dict(clips=clips))
+    if checks:
+        stage["payload"]["harness_checks"] = checks.finish()
+        if checks.requires_review:
+            stage.update(stage_completed=False,requires_intervention=True)
     if any(c.get("status")=="waiting" for c in clips):
         stage.update(stage_completed=False,requires_intervention=True)
     return stage

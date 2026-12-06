@@ -4,21 +4,24 @@ from pathlib import Path
 
 from .transcripts import encode
 
-POLICY = "setting-material-v1"
+POLICY = "setting-material-v2"
 
 
 def fingerprint(value):
     return sha256(encode(value).encode()).hexdigest()
 
 
-def prepare_scene(store, scene, look, sources, extract, model, parents=()):
+def prepare_scene(store, scene, look, sources, extract, model, parents=(), visuals=None):
     """Mark one persistent, visually verifiable requirement before generation."""
     key = f"{scene}/{look}"
     source = store.record("scene_sources", key, sources, inputs=parents)
+    inputs = [source]
+    if visuals is not None:
+        inputs.append(store.record("scene_shot_visuals", key, visuals))
     cache = store.latest("note", "anticipation/"+key)
     if cache:
         old = store.get(cache)
-        if old["inputs"] == [source] and old["data"]["model"] == model and old["data"]["policy"] == POLICY:
+        if old["inputs"] == inputs and old["data"]["model"] == model and old["data"]["policy"] == POLICY:
             return cache
     for _ in range(2):
         result = extract(sources)
@@ -35,9 +38,25 @@ def prepare_scene(store, scene, look, sources, extract, model, parents=()):
                 break
     else:
         raise ValueError("Anticipation needs an exact quote from an identified source unit")
+    visibility = {}
+    for row in result.get("visible_units") or []:
+        if isinstance(row, dict):
+            target, evidence = row.get("unit"), row.get("evidence")
+            if (isinstance(target,str) and isinstance(evidence,str) and evidence.strip()
+                    and visuals and evidence in visuals.get(target, "")):
+                visibility[target] = evidence
+    scope = {"visible_units": visibility} if "visible_units" in result else {}
     return store.record("note", "anticipation/"+key,
-        dict(task="adaptive_reference", summary=quote, unit=unit, model=model, policy=POLICY),
-        inputs=[source], entities=[look])
+        dict(task="adaptive_reference", summary=quote, unit=unit, model=model, policy=POLICY, **scope),
+        inputs=inputs, entities=[look])
+
+
+def applies_to_segment(note, segment):
+    units = {segment["segment_id"] + "/" + shot["unit_id"] for shot in segment.get("shots", [])}
+    if "visible_units" in note:
+        return bool(units.intersection(note["visible_units"]))
+    # Old notes contain a source anchor but no cross-shot visibility assessment.
+    return note.get("unit") in units
 
 
 def assessment(store, candidate, note, inspect, model, protocol=POLICY):
@@ -108,4 +127,3 @@ def candidate_version(store, root, look, path):
     media = (Path(root)/path).resolve()
     digest = sha256(media.read_bytes()).hexdigest()
     return store.record("reference_version",look+"/"+digest,dict(path=str(path),media=str(media),sha256=digest),entities=[look])
-

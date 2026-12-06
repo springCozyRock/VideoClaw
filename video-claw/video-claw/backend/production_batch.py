@@ -15,7 +15,7 @@ import time
 from config import settings, project_dashscope_key
 from benchmark_case import DEFAULT, ROOT, BACKEND
 from core.benchmark_inputs import verified_case, load, digest, import_msv, episode_timing
-from core.production_media import save_record
+from core.production_media import save_record, usable_video
 from core.production import MODELS
 
 
@@ -97,6 +97,13 @@ async def generate(args,key,folder):
         snapshot=folder/(stage+".json")
         if snapshot.exists():
             saved = load(snapshot)
+            if stage == "video_generation":
+                missing = [clip for clip in saved.get("clips",[]) if not usable_video(clip.get("selected"))]
+                if missing:
+                    for clip in missing:
+                        clip.update(status="waiting", missing_video=clip.get("selected"), selected="")
+                    save_record(folder/(stage+".review.json"), saved)
+                    raise SelectionRequired("video_generation: cached clip unavailable; restore or explicitly regenerate it")
             if stage != "reference_generation" or not data["non_graphic"] or saved.get("non_graphic_checked"):
                 artifacts[stage]=saved
                 continue
@@ -184,11 +191,14 @@ def monitor(out, bench):
         time.sleep(900)
 
 
-def supervise(out, bench, llm_model=None):
+def supervise(out, bench, llm_model=None, *, selected=(), model="wan3.0-video", workers=1):
     """Resume after a recoverable stop. The production worker owns the serial lock."""
     import fcntl
     import sys
-    expected = sum(c["benchmark"] == bench for c in load(DEFAULT / "manifest.json")["cases"])
+    scope = set(selected) or {p.parent.name for p in (out / bench).glob("*/status.json")}
+    if not scope:
+        raise ValueError("No existing cases to supervise; specify --case")
+    expected = len(scope)
     statefile = out / (bench + ".recovery.json")
     while True:
         with (out / (bench + ".lock")).open("a") as lock:
@@ -198,15 +208,17 @@ def supervise(out, bench, llm_model=None):
             except BlockingIOError:
                 idle = False
         if idle:
-            cases = {p.parent.name:load(p) for p in (out / bench).glob("*/status.json")}
+            cases = {p.parent.name:load(p) for p in (out / bench).glob("*/status.json") if p.parent.name in scope}
             complete = sum(s["state"] == "complete" for s in cases.values())
             if complete == expected:
                 save_record(statefile, dict(state="complete",updated=now(),complete=complete))
                 return
             errors = []
             unresolved = []
-            transient = ("timed out","timeout","rate increased","throttl","429","manual selection required","nameresolutionerror","temporary failure in name resolution","failed to resolve")
+            transient = ("timed out","timeout","rate increased","throttl","429","nameresolutionerror","temporary failure in name resolution","failed to resolve","needs recovery")
             for name, case_state in cases.items():
+                if case_state["state"] in ("needs_review", "provider_rejected"):
+                    unresolved.append(f"{name}: {case_state['state']}")
                 if case_state["state"] != "blocked":
                     continue
                 error = case_state.get("error","").lower()
@@ -223,16 +235,24 @@ def supervise(out, bench, llm_model=None):
                 evidence = out / bench / name / "inputs.json"
                 if evidence.exists():
                     folder = BACKEND / "code/result/video" / load(evidence)["session_id"]
-                    uncertain.extend(str(p) for p in folder.glob("*.pending"))
+                    for receipt in folder.glob("*.pending"):
+                        try:
+                            entry = load(receipt)
+                        except (OSError, ValueError):
+                            entry = None
+                        if not isinstance(entry,dict) or not (entry.get("task_id") or entry.get("state")=="rendered"):
+                            uncertain.append(str(receipt))
             previous = load(statefile) if statefile.exists() else {}
-            attempt = previous.get("attempt",0) if previous.get("complete") == complete else 0
+            attempt = previous.get("attempt",0)
             if uncertain or unresolved or attempt >= 2:
                 save_record(statefile,dict(state="needs_attention",complete=complete,attempt=attempt,
-                                          updated=now(),errors=errors,video_receipts=uncertain))
+                                          updated=now(),errors=errors+unresolved,video_receipts=uncertain))
+                return
             else:
                 save_record(statefile,dict(state="resuming",complete=complete,attempt=attempt+1,updated=now()))
                 with (out / (bench + ".log")).open("a") as log:
-                    subprocess.run([sys.executable,"-u",str(Path(__file__).resolve()),bench,"--out",str(out),
+                    subprocess.run([sys.executable,"-u",str(Path(__file__).resolve()),bench,"--out",str(out),"--model",model,"--case-workers",str(workers),"--recover-only",
+                                    *[arg for name in sorted(scope) for arg in ("--case",name)],
                                     *(["--llm-model",llm_model] if llm_model else [])],
                                    cwd=BACKEND,stdout=log,stderr=subprocess.STDOUT)
         time.sleep(900)
@@ -244,6 +264,11 @@ def run_case(args,case):
     status = folder / "status.json"
     if status.exists():
         previous = load(status)
+        if previous["state"] == "needs_review" and getattr(args, "recover_only", False):
+            return
+        if previous["state"] == "complete" and not all(usable_video(v["path"]) for v in previous.get("finals",[])):
+            save_record(status,dict(previous,state="needs_review",updated=now(),error="Cached final video unavailable"))
+            return
         if previous["state"] in ("complete", "provider_rejected"):
             return
         if "datainspectionfailed" in previous.get("error","").lower():
@@ -292,21 +317,27 @@ def main():
     parser.add_argument("--model",choices=MODELS,default="wan3.0-video")
     parser.add_argument("--monitor",action="store_true",help="Read serial job status and verify output presence every 15 minutes")
     parser.add_argument("--wait-for-worker",action="store_true",help="Wait until the current serial worker exits naturally before continuing unfinished cases")
+    parser.add_argument("--case", action="append", default=[], help="Limit execution to the specified case keys (repeatable)")
+    parser.add_argument("--recover-only", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--supervise",action="store_true",help="Recover unattended serial jobs after transient failures")
     parser.add_argument("--case-workers",type=int,choices=(1,2,3),default=3,help="Maximum concurrent benchmark cases; each case renders segments serially")
     args=parser.parse_args()
     args.out=args.out.resolve()
     args.out.mkdir(parents=True,exist_ok=True)
     os.chdir(BACKEND)
+    cases = [c for c in load(DEFAULT/"manifest.json")["cases"] if c["benchmark"]==args.benchmark]
+    if set(args.case) - {c["key"] for c in cases}:
+        parser.error("Unknown case for this benchmark")
+    if args.case:
+        cases = [c for c in cases if c["key"] in args.case]
     if args.supervise:
-        return supervise(args.out,args.benchmark,args.llm_model)
+        return supervise(args.out,args.benchmark,args.llm_model,selected=args.case,model=args.model,workers=args.case_workers)
     if args.monitor:
         return monitor(args.out, args.benchmark)
     credentials()
     import fcntl
     lock=(args.out/(args.benchmark+".lock")).open("a")
     fcntl.flock(lock, fcntl.LOCK_EX if args.wait_for_worker else fcntl.LOCK_EX | fcntl.LOCK_NB)
-    cases = [c for c in load(DEFAULT/"manifest.json")["cases"] if c["benchmark"]==args.benchmark]
     run_batch(args,cases)
 
 
