@@ -154,3 +154,85 @@ class VideoClaw:
             evidence.append(f"参考图{index}（{key}）已选造型或场景：{brief}")
             refs.append(seq)
         return evidence[:3], refs[:3]
+
+    def anticipate(self, segments, artifacts, extract, model):
+        from ..adaptive import prepare_scene
+        settings = {r["id"] for r in artifacts.get("character_design",{}).get("settings",[])}
+        groups = {}
+        for seg in segments:
+            if seg["generation_mode"] != "multiref2v":
+                continue
+            for binding in seg["visual_plan"]["sources"]:
+                look = binding["look_id"]
+                if look in settings:
+                    scope = (seg["scene_id"],look)
+                    sources = groups.setdefault(scope,{})
+                    for shot in seg["shots"]:
+                        sources[seg["segment_id"]+"/"+shot["unit_id"]] = shot.get("source_text","")
+        script = self.store.record("script","script",artifacts["script_generation"])
+        return {scope:prepare_scene(self.store,*scope,sources,extract,model,[script])
+                for scope,sources in groups.items()}
+
+    def select_context(self, seg, rows, artifacts, notes, inspect, model, eligible, *, protocol=None):
+        from ..adaptive import candidate_version, decide
+        assets = {r["id"]:r for group in ("characters","settings","props")
+                  for r in artifacts["character_design"].get(group,[])}
+        slots = []
+        board = self.video_inputs(seg,[])[0]
+        # Rebuild provider attachment order from the segment bindings, including repeated looks.
+        remaining = list(rows)
+        ordered = []
+        for binding in seg["visual_plan"]["sources"]:
+            row = next((r for r in remaining if r["brief"]==binding and r["role"]=="entity"),None)
+            if row is None:
+                raise ValueError("Missing Adaptive material slot for storyboard binding")
+            remaining.remove(row)
+            ordered.append(row)
+        if remaining:
+            raise ValueError("Unexpected material slots for Adaptive segment")
+        for row in ordered:
+            look = row["brief"]["look_id"]
+            asset = assets[look]
+            paths = list(dict.fromkeys([row.get("selected"),*row.get("versions",[]),
+                                         asset.get("selected"),*asset.get("versions",[])]))
+            # Prefer individually accepted versions. For ties retain the project's established look.
+            paths.sort(key=lambda p: asset.get("records",{}).get(p,{}).get("review",{}).get("is_acceptable") is not True)
+            versions = [candidate_version(self.store,self.media_root,look,p) for p in paths
+                        if p and Path(self.media(p)).is_file() and eligible(p)]
+            origins = []
+            for version in versions:
+                path = self.store.get(version)["data"]["path"]
+                native = asset.get("records",{}).get(path)
+                source = self.store.latest("asset",look)
+                parents = [version]
+                if source:
+                    snapshot = self.store.get(source)["data"]["native"]
+                    if path in snapshot.get("versions",[]) or path == snapshot.get("selected"):
+                        parents.append(source)
+                origins.append(self.store.record("reference_origin",str(version),
+                    dict(look=look,path=path,record=native),inputs=parents))
+            slots.append(dict(id=row["id"],look=look,candidates=versions,origins=origins))
+        scoped = {look:seq for (scene,look),seq in notes.items() if scene==seg["scene_id"]}
+        return decide(self.store,seg,board,slots,scoped,inspect,model,**({"protocol":protocol} if protocol else {}))
+
+    def at_time(self, episode, seconds):
+        """Locate a cut in the concat manifest, using measured input container durations."""
+        import math
+        import subprocess
+        from ..learning import submitted_request
+        if not math.isfinite(seconds) or seconds < 0:
+            raise ValueError("Expected a nonnegative episode time")
+        seq = self.store.latest("episode_video",str(episode))
+        if not seq:
+            raise KeyError(episode)
+        result = self.store.get(seq)
+        start = 0.0
+        for cut, clip in zip(result["data"]["cuts"],result["inputs"]):
+            path = self.store.get(clip)["data"]["media"]
+            length = float(subprocess.check_output(["ffprobe","-v","error","-show_entries","format=duration",
+                           "-of","default=nw=1:nk=1",path],text=True))
+            if start <= seconds < start+length:
+                return dict(episode=seq,clip=clip,media=path,start=start,end=start+length,
+                            offset=seconds-start,request=submitted_request(self.store,clip))
+            start += length
+        raise ValueError("Time outside the recorded episode")

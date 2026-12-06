@@ -112,6 +112,35 @@ def capabilities(data):
         hi = min(hi, 30 - ceil(sum(clip["duration"] for clip in clips)))
     return dict(model=model, min_seconds=lo, max_seconds=hi, max_images=images, modes=MODES)
 
+def check_performance(shot):
+    """Validate structured acting directions while accepting older storyboards."""
+    uid = shot["unit_id"]
+    hold = shot.get("performance_hold", "")
+    if "performance_hold" in shot and (not isinstance(hold, str) or not hold.strip()):
+        raise ValueError(f"{uid}: performance_hold must give a reason for the deliberate stillness")
+    directions = [hold]
+    if "performance_beats" in shot:
+        beats = shot["performance_beats"]
+        if not isinstance(beats, list) or not 1 <= len(beats) <= 3:
+            raise ValueError(f"{uid}: supply one to three performance_beats or omit this field")
+        phases = ("opening", "middle", "closing")
+        required = {"phase", "actor", "action", "visible_result"}
+        allowed = required | {"cue"}
+        order = []
+        for beat in beats:
+            if not isinstance(beat, dict) or not required <= beat.keys() <= allowed or any(
+                not isinstance(value, str) or not value.strip() for value in beat.values()
+            ):
+                raise ValueError(f"{uid}: each performance beat needs phase, actor, action, visible_result and an optional cue")
+            if beat["phase"] not in phases:
+                raise ValueError(f"{uid}: performance beat phase must be opening, middle or closing")
+            order.append(phases.index(beat["phase"]))
+            directions.extend(value for key, value in beat.items() if key != "phase")
+        if order != sorted(order):
+            raise ValueError(f"{uid}: performance beats must follow shot order")
+    if any(visual_contains_speech(text, shot.get("spoken_line")) for text in directions):
+        raise ValueError(f"{uid}: performance directions must preserve the separately supplied original speech")
+
 
 def check_design(seg, units, assets, caps):
     shots = seg["shots"]
@@ -132,8 +161,11 @@ def check_design(seg, units, assets, caps):
         raise ValueError("Invalid visual sources or generation mode")
     if mode == "fflf2v" and not all(plan.get(k) for k in ("first_frame","last_frame")):
         raise ValueError("Supply both first_frame and last_frame")
-    if mode == "multiref2v" and not 1 <= len(sources) <= caps["max_images"]:
-        raise ValueError("Reference count outside model limits")
+    if mode == "multiref2v":
+        if not 1 <= len(sources) <= caps["max_images"]:
+            raise ValueError("Reference count outside model limits")
+        for shot in shots:
+            check_performance(shot)
     if mode in ("keyframe2v","grid2v"):
         items = plan["keyframes" if mode == "keyframe2v" else "panels"]
         order = [ids.index(x["unit_id"]) for x in items]
@@ -451,6 +483,13 @@ def design_episode(agent, data, episode, script, prior):
         episode = dict(episode, scenes=screenplay_scenes(agent, data, episode, script["asset_catalog"]))
     source_scenes, plans, target = plan_episode(agent,data,episode,script,caps)
     visual_rule = render("storyboard","non_graphic") if data.get("non_graphic") else ""
+    from core.harness_hooks import adapter_for, adaptive_enabled
+    memory = adapter_for(data)
+    cues = memory is not None and adaptive_enabled(data)
+    if cues:
+        from core.harness_cues import forecast, text_ticket, apply_text
+        art = dict(agent._session_artifacts(data),script_generation=script)
+    tickets = []
     for p in plans:
         scene, by_id = source_scenes[p["scene_id"]]
         group = [by_id[k] for k in p["unit_ids"]]
@@ -496,6 +535,10 @@ def design_episode(agent, data, episode, script, prior):
                 shot["spoken_line"] = unit["spoken_line"]
                 shot["speech"] = unit["speech"]
                 shot["speech_separated"] = True
+                if seg["generation_mode"] == "multiref2v" and not (
+                    "performance_beats" in shot or "performance_hold" in shot
+                ):
+                    raise ValueError(f"{shot['unit_id']}: specify performance_beats or a deliberate performance_hold")
 
             durations = [float(shot["duration"]) for shot in seg["shots"]]
             if not durations or any(not isfinite(d) or d <= 0 for d in durations):
@@ -529,8 +572,12 @@ def design_episode(agent, data, episode, script, prior):
                             assets=assets,units=group,capabilities=caps,style=script.get("visual_style") or data.get("style",""))
         checks[seg["segment_id"]] = group,assets
         segments.append(seg)
-    from core.harness_hooks import adapter_for
-    memory = adapter_for(data)
+        if cues:
+            tickets.append(text_ticket(memory,seg,art))
+    if cues:
+        forecast(memory,segments,art,data)
+        segments = [apply_text(memory,seg,t)[0] for seg,t in zip(segments,tickets)]
+        verified = {s["segment_id"]:deepcopy(s) for s in segments}
     context = {"prior":prior,"script":episode["content"],"segments":segments,**({"visual_rule":visual_rule} if visual_rule else {})}
     if memory:
         script_seq = memory.store.record("script","script",script)
@@ -565,6 +612,9 @@ def design_episode(agent, data, episode, script, prior):
             seg.update(candidate)
         except (KeyError,IndexError,TypeError,ValueError):
             issues.append(patch)
+    if cues:
+        segments = [apply_text(memory,s,text_ticket(memory,s,art))[0] if s != verified[s["segment_id"]]
+                    else s for s in segments]
     if memory:
         for seg in segments:
             memory.segment(seg, selected, "reviewed", script_seq=script_seq, decision=decision)

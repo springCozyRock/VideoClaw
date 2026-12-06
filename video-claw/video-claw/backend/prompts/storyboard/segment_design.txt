@@ -18,6 +18,11 @@ Write one to three filmable sentences of camera and performance direction per sh
 Derive visible action from the script and references. Keep field names, benchmark IDs, JSON, translations and commentary out of the shot. The program adds the locked spoken_line separately. For dialogue, stage the visible speaker or listener's reaction. For thought or narration, stage gaze, posture or concurrent action without lip-sync. Preserve the order of multiple voices. Do not repeat or translate the words in visual action. Required visible writing on signs or props may appear verbatim. Apply the same visible-state discipline to reference descriptions and continuity.
 A new scene may establish the space. When a cut depends on staging, describe the subject’s position relative to a fixed feature or another subject. Carry established positions forward until the action changes them. Screen left and right can reverse with the camera. Supply continuity_note and a neutral observation_question only when a later segment depends on them.
 
+[MultiRef2V performance]
+For multiref2v, every shot must include performance_beats or a deliberate performance_hold. For shots with visible acting, add performance_beats to the shot. Choose one to three beats in opening, middle, closing order. Each beat has phase, actor, action and visible_result. Name the on-screen performer and the physical action they take. Describe the observable response or changed state, such as a listener returning a glance or a prop changing hands. Add an optional cue such as "after the second line" to place a reaction against the original speech. Use the requested creative language for the directions and keep the phase values in English.
+Stage action and reaction across the time available. In longer shots, place motivated changes at distinct points when supported by the scene. For quiet dialogue, a changed gaze, breath, grip or posture can carry a beat. Reserve performance_hold for an intentional pause or a shot held on an empty space or object. Give its dramatic purpose. A held passage can follow an action within the same shot.
+Keep the existing content as the stand-alone framing and overall action. Use the beats to order the visible performance within that framing. Keep each source unit, locked spoken line and the total duration. Let the reference images establish identity and layout. Put the actor's changing posture and reactions in the performance beats.
+
 [Generation mode and assets]
 Start with multiref2v and zero new stills whenever supported. Select only the available looks needed on screen. For each source, name what it controls and, if the subject changes form, when it applies. Describe motion and changes of state in shot content. For a change of scale, reuse the identity reference and show the subject beside a recognizable feature before and after. Stage local lighting and effects on the shot and subject specified in the source. For any mode that generates art, use mode_reason to name a specific required image relationship the assets and timeline cannot establish, or the user's explicit image requirement. Use the fewest stills that meet it.
 1. Use multiref2v for ordinary dialogue, entrances, reverse angles, handoffs and reactions when base images suffice. Multiple shots may share images. Give the identity or layout each source constrains.
@@ -38,13 +43,37 @@ multiref2v
       "unit_id": "U001",
       "shot_type": "medium shot",
       "duration": 3,
-      "content": "Cen enters by the south steps. The camera follows her to the beacon."
+      "content": "Cen enters by the south steps. The camera follows her to the beacon.",
+      "performance_beats": [
+        {{
+          "phase": "opening",
+          "actor": "Cen",
+          "action": "Steps up from the south stairs",
+          "visible_result": "Her full figure clears the railing"
+        }},
+        {{
+          "phase": "closing",
+          "actor": "Cen",
+          "action": "Slows at the beacon and turns toward it",
+          "visible_result": "Her feet settle beside the beacon and her shoulders face it"
+        }}
+      ]
     }},
     {{
       "unit_id": "U002",
       "shot_type": "close-up",
       "duration": 3,
-      "content": "Cut close to Cen's profile as she looks toward the north window."
+      "content": "Cut close to Cen's profile as she looks toward the north window.",
+      "performance_beats": [
+        {{
+          "phase": "middle",
+          "actor": "Cen",
+          "cue": "After she reaches the beacon",
+          "action": "Shifts her gaze toward the north window",
+          "visible_result": "Her pupils turn toward the window before her chin follows"
+        }}
+      ],
+      "performance_hold": "Give the audience time to register the new direction of her attention."
     }}
   ],
   "generation_mode": "multiref2v",

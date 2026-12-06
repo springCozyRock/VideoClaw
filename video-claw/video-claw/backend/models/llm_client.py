@@ -131,7 +131,7 @@ class LLM:
         elif model_lower == "qwen4-max" or "kimi" in model_lower or "qwen3.6-plus" in model_lower or "qwen3.6-flash" in model_lower or "vl" in model_lower:
             # DashScope VLM models (using MultiModalConversation API)
             result = self.dashscope_vl_client.chat(text=prompt, images=image_urls, model=model, stream=False)
-        elif model_lower == "deepseek-v4.1-flash-1017":
+        elif model_lower in ("deepseek-v4.1-flash", "deepseek-v4.1-flash-1017"):
             from openai import OpenAI
             import httpx
             key = self._dashscope_api_key or project_dashscope_key()

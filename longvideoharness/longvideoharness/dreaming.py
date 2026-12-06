@@ -44,6 +44,9 @@ def dream(store, batch_size=64):
         prepared = 0
         for raw in rows:
             event = unpack(raw)
+            if event["kind"] == "validation":
+                from .learning import consolidate
+                consolidate(store,db,event)
             if event["kind"] in ("asset","story_event","note"):
                 db.execute("INSERT OR REPLACE INTO prepared VALUES(?,?)", (event["seq"], encode(prepare(event))))
                 prepared += 1

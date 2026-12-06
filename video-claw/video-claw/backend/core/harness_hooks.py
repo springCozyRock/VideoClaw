@@ -29,7 +29,8 @@ def receipt_listener():
 
 class TracedClient:
     """One wrapper per segment. Doctor retries call generate_video a second time."""
-    def __init__(self, client, adapter, segment_id, parents):
+    def __init__(self, client, adapter, segment_id, parents, validate=None):
+        self.validate = validate
         self.client = client
         self.adapter = adapter
         self.segment_id = segment_id
@@ -40,6 +41,8 @@ class TracedClient:
         from longvideoharness.adapters.videoclaw import schedule
         store = self.adapter.store
         key = self.segment_id+"/"+uuid4().hex
+        if self.validate:
+            self.validate(kwargs)
         attempt = store.record("video_attempt",key,kwargs,inputs=self.parents)
         accepted = []
         def receipt(task_id):
@@ -59,3 +62,60 @@ class TracedClient:
             _receipt.reset(token)
         self.success = accepted or [attempt]
         return result
+
+
+def adaptive_enabled(data):
+    return (data.get("video_generation_mode") == "segment"
+            and (data.get("harness_policy") or os.getenv("LONGVIDEOHARNESS_POLICY")) == "adaptive")
+
+
+def anticipate(adapter, segments, artifacts, data):
+    from longvideoharness.diagnostics.provider import judge
+    from longvideoharness.diagnostics.protocol import MODEL
+    import json
+
+    def extract(sources):
+        prompt = ("Read these original shot sources for one recurring setting. Identify the single most "
+                  "distinctive explicit, persistent physical construction or material of a furnishing that "
+                  "must already be present before a later action. Prefer a specific material over generic "
+                  "decor. Ignore momentary states, lighting, planned changes and camera direction. Return JSON "
+                  "with unit (exact source key) and quote (short contiguous verbatim phrase identifying object "
+                  "and requirement). Include object_word and material_word, each copied from that quote: the name "
+                  "of the furnishing and the explicitly specified substance it is made from. A contact surface, "
+                  "animal, body part or action does not establish the material of a furnishing. Inspect the "
+                  "whole scene for a source that explicitly states what an item is made of. If none, use null fields.\n"
+                  + json.dumps(sources,ensure_ascii=False))
+        answer = judge(prompt,[])
+        quote = answer.get("quote")
+        if quote is not None:
+            words = [answer.get(k) for k in ("object_word","material_word")]
+            if not isinstance(quote,str) or not all(isinstance(w,str) and w.strip() and w in quote for w in words) or words[0]==words[1]:
+                return {}  # prepare_scene retries ungrounded proposals.
+        return answer
+    return adapter.anticipate(segments,artifacts,extract,MODEL)
+
+
+def inspect_reference(path, quote, data):
+    from core.production_media import review_json
+    return review_json("Inspect the visible object material in this reference against this source phrase: "
+        + quote + '. Return JSON {"status":"match|conflict|unclear","observation":"visible evidence"}. '
+        "Require the specified object itself to show the material. Nearby objects and decorative patterns "
+        "do not establish a match. If the object is obscured, use unclear.", [path],data)
+
+
+_single_submit = ContextVar("harness_single_submit", default=False)
+
+
+def single_submit():
+    return _single_submit.get()
+
+
+@contextmanager
+def capture_repair_receipt(listener):
+    receipt = _receipt.set(listener)
+    single = _single_submit.set(True)
+    try:
+        yield
+    finally:
+        _single_submit.reset(single)
+        _receipt.reset(receipt)

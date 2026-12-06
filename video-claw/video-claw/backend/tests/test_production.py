@@ -80,8 +80,14 @@ class PipelineTest(TestCase):
             plan=dict(sources=[source],first_frame="看到信",last_frame="持信",
                       keyframes=[dict(unit_id=u["unit_id"],moment="交接后",visible_state="乙持信")],
                       panels=[dict(unit_id=u["unit_id"],visual_beat="乙在左侧")],reading_order="从左到右")
-            return dict(generation_mode=MODES[index],visual_plan=plan,
-                        shots=[dict(unit_id=u["unit_id"],shot_type="近景",duration=2,content="人物转向窗边" if restricted else u["text"])])
+            shot = dict(unit_id=u["unit_id"], shot_type="近景", duration=2,
+                        content="人物转向窗边" if restricted else u["text"])
+            if MODES[index] == "multiref2v":
+                shot["performance_beats"] = [
+                    dict(phase="opening", actor="乙", action="抬眼", visible_result="目光离开桌面"),
+                    dict(phase="closing", actor="乙", action="缓缓转头", visible_result="正脸朝向窗边"),
+                ]
+            return dict(generation_mode=MODES[index], visual_plan=plan, shots=[shot])
         submitted=[]
         def generate(**params):
             submitted.append(params)
@@ -101,6 +107,11 @@ class PipelineTest(TestCase):
             self.assertTrue(all(meta["visual_style"] in request["prompt"] for request in submitted))
             self.assertEqual([c["index"] for c in clips],[1,2,3,4])
             self.assertIsNotNone(submitted[0]["last_image_path"])
+            prompt = submitted[1]["prompt"]
+            self.assertIn("Performance:", prompt)
+            self.assertLess(prompt.index("Opening of the shot"), prompt.index("Closing of the shot"))
+            self.assertIn("目光离开桌面", prompt)
+            self.assertTrue(all("Performance:" not in submitted[i]["prompt"] for i in (0, 2, 3)))
             self.assertIsNone(submitted[2]["image_path"])
             self.assertEqual(len(submitted[2]["reference_image_paths"]),1)
             cut=self.stage("post_production",VideoEditorAgent())["final_videos"][0]
@@ -187,7 +198,13 @@ class PipelineTest(TestCase):
             if template == "segment_design":
                 self.assertEqual(v["style"], meta["visual_style"])
                 return dict(generation_mode="multiref2v", mode_reason="复用外观",
-                            shots=[dict(unit_id=u["unit_id"], content=u["text"], duration=3) for u in v["units"]],
+                            shots=[
+                                dict(unit_id=v["units"][0]["unit_id"], content=v["units"][0]["text"],
+                                     duration=3, performance_hold="交代室内空间"),
+                                dict(unit_id=v["units"][1]["unit_id"], content=v["units"][1]["text"], duration=3,
+                                     performance_beats=[dict(phase="middle", actor="阿明", action="推门进入",
+                                                             visible_result="阿明跨过门槛")]),
+                            ],
                             visual_plan=dict(sources=[dict(look_id="character_001_00", purpose="人物")]))
             return dict(issues=[], patches=[])
         with mock.patch("core.production.ask", side_effect=plan):
@@ -251,7 +268,8 @@ class PipelineTest(TestCase):
                 if unit["paragraph_id"] == a:
                     self.assertNotIn("garden_00",values["assets"])
                 look = "garden_00" if "garden" in unit["text"] else "plane_00"
-                return dict(generation_mode="multiref2v",shots=[dict(unit_id=unit["unit_id"],content="The light shifts.",duration=4)],
+                return dict(generation_mode="multiref2v",shots=[dict(unit_id=unit["unit_id"], content="The light shifts.", duration=4,
+                                        performance_hold="Hold long enough to see the light shift.")],
                             visual_plan=dict(sources=[dict(look_id=look,purpose="location")]))
             self.assertEqual(template,"staging_continuity")
             return dict(issues=[],patches=[])
@@ -427,8 +445,11 @@ class EpisodePlanningTest(TestCase):
         self.plan["episode_target_duration_s"] = 12
         def design(first):
             return dict(generation_mode="multiref2v",visual_plan=dict(sources=[dict(look_id="dock",purpose="空间")]),
-                        shots=[dict(unit_id="U001",duration=first,content="领航员转身。"),
-                               dict(unit_id="U002",duration=12-first,content="指示灯亮起。")])
+                        shots=[dict(unit_id="U001", duration=first, content="领航员转身。",
+                                    performance_beats=[dict(phase="middle", actor="领航员", action="转身",
+                                                            visible_result="肩膀向舷窗转动")]),
+                               dict(unit_id="U002", duration=12-first, content="指示灯亮起。",
+                                    performance_hold="留时间辨认指示灯状态")])
         patch=dict(segment_id="seg_01_01",path=["shots",0,"content"],value="领航员转向舷窗。")
         with mock.patch("core.production.ask", side_effect=[
             self.plan,design(1),dict(issues=[],patches=[patch])]) as calls:

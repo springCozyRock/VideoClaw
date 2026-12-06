@@ -54,15 +54,19 @@ class Transcripts:
         payload = tuple(map(encode, (data, inputs, sorted(set(entities)), list(position))))
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            row = db.execute("SELECT * FROM events WHERE kind=? AND key=? ORDER BY seq DESC LIMIT 1",
-                             (kind, key)).fetchone()
-            if row and tuple(row[k] for k in ("data", "inputs", "entities", "position")) == payload:
-                return row["seq"]
-            for seq in set(inputs):
-                if not db.execute("SELECT 1 FROM events WHERE seq=?", (seq,)).fetchone():
-                    raise ValueError(f"Missing upstream event {seq}")
-            return db.execute("INSERT INTO events(kind,key,data,inputs,entities,position) VALUES(?,?,?,?,?,?)",
-                              (kind, key, *payload)).lastrowid
+            return self._insert(db, kind, key, payload, inputs)
+
+    @staticmethod
+    def _insert(db, kind, key, payload, inputs):
+        row = db.execute("SELECT * FROM events WHERE kind=? AND key=? ORDER BY seq DESC LIMIT 1",
+                         (kind, key)).fetchone()
+        if row and tuple(row[k] for k in ("data", "inputs", "entities", "position")) == payload:
+            return row["seq"]
+        for seq in set(inputs):
+            if not db.execute("SELECT 1 FROM events WHERE seq=?", (seq,)).fetchone():
+                raise ValueError(f"Missing upstream event {seq}")
+        return db.execute("INSERT INTO events(kind,key,data,inputs,entities,position) VALUES(?,?,?,?,?,?)",
+                          (kind, key, *payload)).lastrowid
 
     def get(self, seq):
         with self.connect() as db:

@@ -198,7 +198,11 @@ class DashscopeVideoClient:
                 media.extend({"type": "reference_audio", "url": self._to_media_url(path)} for path in voices)
             kwargs = dict(api_key=self.api_key,model=model,prompt=prompt,media=media,duration=duration,
                           resolution=resolution or "720P",ratio=video_ratio,watermark=watermark)
-            rsp = self._with_network_retry("submit task", lambda: VideoSynthesis.async_call(**kwargs))
+            from core.harness_hooks import single_submit
+            if single_submit():
+                rsp = VideoSynthesis.async_call(**kwargs)
+            else:
+                rsp = self._with_network_retry("submit task", lambda: VideoSynthesis.async_call(**kwargs))
         elif self._is_reference_to_video_model(model):
             media = self._build_reference_to_video_media(
                 image_path=image_path,
@@ -354,27 +358,21 @@ class DashscopeVideoClient:
             if listener is not None:
                 listener(task_id)
             logger.info(f"DashscopeVideoClient: 任务已提交 task_id={task_id}, status={task_status}; 等待生成完成...")
-            rsp = self._with_network_retry(
-                f"wait task {task_id}",
-                lambda: VideoSynthesis.wait(task=rsp, api_key=self.api_key),
-                max_attempts=8,
-                base_delay=5.0,
-            )
-            if rsp.status_code != HTTPStatus.OK:
-                raise RuntimeError(
-                    f"万象视频任务查询失败: status={rsp.status_code}, "
-                    f"code={rsp.code}, message={rsp.message}, task_id={task_id}"
-                )
+            return self.resume_video(task_id, save_path, submitted=rsp)
+        return self._download_video(video_url, save_path)
 
-            video_url = self._extract_video_url(rsp)
-            task_status = self._extract_task_status(rsp)
-            if not video_url:
-                raise RuntimeError(
-                    "万象视频任务完成后仍未返回 video_url: "
-                    f"code={rsp.code}, message={rsp.message}, task_id={task_id}, task_status={task_status}, "
-                    f"output={self._safe_output_repr(rsp)}"
-                )
+    def resume_video(self, task_id, save_path, *, submitted=None):
+        rsp = self._with_network_retry(
+            f"wait task {task_id}", lambda: VideoSynthesis.wait(task=task_id if submitted is None else submitted, api_key=self.api_key),
+            max_attempts=8, base_delay=5.0)
+        if rsp.status_code != HTTPStatus.OK:
+            raise RuntimeError(f"Video task {task_id} failed: {rsp.code}, {rsp.message}")
+        url = self._extract_video_url(rsp)
+        if not url:
+            raise RuntimeError(f"Video task {task_id} returned no video: {self._extract_task_status(rsp)}")
+        return self._download_video(url, save_path)
 
+    def _download_video(self, video_url, save_path):
         logger.info(f"DashscopeVideoClient: 视频生成成功: {video_url}")
 
         # 确保输出目录存在

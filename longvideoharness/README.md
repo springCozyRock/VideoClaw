@@ -45,3 +45,46 @@ kind 与 key 标记逻辑对象，seq 标记不可变版本。对一次独立的
 ## 接入范围
 
 VideoClaw Segment 生产路径记录资产选版、分镜与评审、按顺序排列的引用、视频请求尝试、服务端回执、结果、选片与成片。分镜评审读取简短的记忆上下文，多参考图视频读取与实际附件版本匹配的已选描述。Wan 3.0 开启时使用 SDK 的异步提交接口，在取得 task ID 后启动单 worker 增量整理。已有观察由 VideoClaw 提供。服装冲突检查是针对中英文颜色和衣着描述的初筛，结果交给原有评审判断。当前成本为本地存储、计算和额外的输入文字。没有测量付费生成效果。
+
+## Adaptive 场景参考实验
+
+在 Adaptive 批处理进程里同时设置 `LONGVIDEOHARNESS_ROOT` 和 `LONGVIDEOHARNESS_POLICY=adaptive`。也可以在同一制作请求中设置 `harness_policy="adaptive"`。逐段路由选择 MultiRef2V 时，分镜保存后由当前 LLM 从同场景原文中标出一条有逐字出处的持久材质约束。生成前，适配器提交该 look 的全部合规候选版本；Harness 按素材版本和约束调用配置的 VLM，记录判定、证据及有序附件。缺少匹配版本的段返回 `missing_references`，补充版本后可重试。第一次检查会产生模型调用。每个 session 独立存储，图片摘要、Note 版本、评审模型共同限定检查缓存。
+
+`VideoClaw.at_time(episode, seconds)` 按拼接清单和实际素材时长找回镜头、片内时间和提交请求。`longvideoharness.learning` 提供切点观察、上游归因和单变量配对验证接口。观察需要切点两侧的帧，归因检查提交附件与判读间的版本关联。验证要求两侧各有控制、处理两个实际片段，逐段核对 prompt、种子、时长及其余附件。调用 `Harness.dream()` 消费验证事件，将带适用范围和证据的经验写回 Notes。可复用的输入图事实与有待验证的成片效果分别记录。
+
+可在 backend 目录按成片时间检查最近的切点。下例会保存切点两侧 6 帧、逐侧判读及实际请求序号。可选参数 `--decision` 接受检查过候选参考图的 injected_context 事件序号，用于追溯实际提交的冲突附件。
+
+```sh
+.venv/bin/python -m core.review_harness_cut /path/to/session --episode 1 --seconds 122 --scene sc_01_01 --look set_1_00
+```
+
+## 插件订阅会话事件
+
+`subscribe` 注册同步回调。一个订阅对应一个会话内的持久名称，可在独立插件进程中运行。订阅直接消费已提交的 Transcripts 记录，包括 Dreaming 写回的 Note。
+
+```python
+from longvideoharness import Harness
+
+def on_clip(event):
+    print(event["seq"], event["key"], event["data"], event["inputs"])
+
+h = Harness("runs/example")
+clips = h.subscribe("clip-observer", on_clip, kinds=["video_result"])
+clips.run()
+```
+
+首次注册默认从注册时的最新位置开始。传入 `start="beginning"` 可回放历史，重新打开同名订阅会沿用已保存的位置。省略 kinds 可消费所有类型，改变过滤条件时使用新名称。`drain(limit=64)` 处理一批后返回成功交付数量；`run(stop=threading_event)` 可持续监听并由调用方停止。
+
+回调逐条按 seq 执行，正常返回后确认。异常会传回调用方，重启后从失败事件继续。如果外部动作已完成而进程在确认前退出，该事件可能再次交付。涉及外部副作用时用会话、订阅名和 seq 去重。同名消费者串行交付，不同订阅各自保存进度。
+
+## Adaptive 缺图补充和单段续跑
+
+启用 Adaptive Harness 后，Wan 3.0 多参考图模式在一个片段仅缺一项有原文约束的参考、且有可编辑底图时，会自动建立 `repair_requested`。Harness 通过 VideoClaw 的制图服务发起一次图片编辑，订阅收到 `repair_candidate` 后将新版交给原选材流程重新判读。通过后只渲染对应的 segment，保留之前已经选用的视频。原本没有成片的 segment 会选用新结果。复选未通过时返回 waiting、repair_request 和具体原因。
+
+重新进入同一阶段会按原始输入复用任务。也可从 backend 目录用生产入口恢复单个已登记任务：
+
+```sh
+.venv/bin/python -m core.harness_repair /path/to/session 17
+```
+
+最后一个参数是 repair_requested 事件的 seq。续跑读取快照中的模型、分镜和候选版本。视频端先记提交意图，获得 Wan task ID 后单独落盘，重启时用这个 ID 等待和下载。图片端使用同步接口；若进程在提交后、图片落盘前退出，该任务保留为待核实，避免重复扣费。

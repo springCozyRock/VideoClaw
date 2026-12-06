@@ -57,8 +57,8 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         },
     },
     "models": {
-        "llm": "qwen4-max",
-        "vlm": "qwen4-max",
+        "llm": "deepseek-v4.1-flash",
+        "vlm": "qwen3.8-flash",
         "image_it2i": "wan2.7-image",
         "image_t2i": "wan2.7-image",
         "video": "wan3.0-video",

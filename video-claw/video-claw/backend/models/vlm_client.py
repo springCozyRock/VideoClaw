@@ -79,8 +79,9 @@ class VLM:
     def query(self,
              prompt: str,
              image_paths: Optional[List[str]] = None,
-             model: str = "qwen3.6-plus",
+             model: Optional[str] = None,
              session_id: Optional[str] = None) -> str:
+        model = model or Config.VLM_MODEL
         if Config.PRINT_MODEL_INPUT:
             lines = [
                 "---- VLM REQUEST ----",

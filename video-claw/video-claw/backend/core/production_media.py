@@ -429,8 +429,15 @@ def materials(agent,data,client,iv):
     images=prior_rows(art["character_design"],("characters","settings","props"))
     previous=prior_rows(art.get("reference_generation",{}),("scenes",))
     items=[]
+    from core.harness_hooks import adaptive_enabled, adapter_for
+    memory = adapter_for(data) if adaptive_enabled(data) else None
+    if memory:
+        from core.harness_cues import forecast, scoped_notes, reference_tickets, text_ticket
     for ep in art["storyboard"]["episodes"]:
+        notes = scoped_notes(memory,forecast(memory,ep["segments"],art,data),ep["episode_number"]) if memory else {}
         for seg in ep["segments"]:
+            if memory:
+                text_ticket(memory,seg,art)
             sources = []
             for binding in seg["visual_plan"]["sources"]:
                 source = dict(images[binding["look_id"]], purpose=binding["purpose"])
@@ -463,6 +470,8 @@ def materials(agent,data,client,iv):
                 if row.get("user_visual_prompt"):
                     row["description"]=row["user_visual_prompt"]
                 items.append(row)
+                if memory and role=="entity":
+                    reference_tickets(memory,seg,[row],art,notes,data)
     return result(data,dict(scenes=items),**({"non_graphic_checked":True} if data.get("non_graphic") and all(r.get("selected") for r in items) else {}))
 
 
@@ -491,8 +500,25 @@ def _bench_speech(source, content, *, legacy=False):
     return lines
 
 
-def _shot_text(shot, *, previous=False, wan_audio=False):
+def _performance_lines(shot):
+    lines = []
+    for beat in shot.get("performance_beats", []):
+        cue = f" ({beat['cue']})" if beat.get("cue") else ""
+        lines.append(
+            f"{beat['phase'].capitalize()} of the shot{cue}: {beat['actor']} — {beat['action']} "
+            f"Visible result: {beat['visible_result']}"
+        )
+    if shot.get("performance_hold"):
+        lines.append(f"Deliberate hold: {shot['performance_hold']}")
+    return lines
+
+
+def _shot_text(shot, *, previous=False, wan_audio=False, performance=False):
     content = shot["content"].strip()
+    if performance:
+        lines = _performance_lines(shot)
+        if lines:
+            content += "\nPerformance:\n" + "\n".join(lines)
     if not previous and "speech" in shot:
         lines = [render_speech(item, speaking_verb=wan_audio) for item in shot["speech"]]
         if wan_audio and lines:
@@ -541,16 +567,16 @@ def _legacy_shot_text(shot):
     return " ".join(parts)
 
 
-def timeline(seg, edit=None, *, wan_audio=False):
+def timeline(seg, edit=None, *, wan_audio=False, performance=False):
     # The editor stores its default timeline as plain text, including older formats below.
-    if wan_audio and edit and edit == timeline(seg):
+    if (wan_audio or performance) and edit and edit == timeline(seg):
         edit = None
     lines, previous_default, original_default, legacy_default = [], [], [], []
     elapsed = 0
     for shot in seg["shots"]:
         end = elapsed + shot["duration"]
         prefix = f"Shot {shot['shot_number']} [{elapsed:g}–{end:g}s] "
-        lines.append(prefix + _shot_text(shot, wan_audio=wan_audio))
+        lines.append(prefix + _shot_text(shot, wan_audio=wan_audio, performance=performance))
         if edit:
             old_prefix = f"镜头{shot['shot_number']} [{elapsed:g}–{end:g}s] "
             previous_default.append(old_prefix + _shot_text(shot, previous=True))
@@ -590,7 +616,8 @@ def video_request(seg, rows, data, edit=None):
             desc=b.get("purpose") or b.get("state")
         bindings.append(f"{label}{i}: {desc}")
     wan_audio = caps["model"].startswith("wan3.0")
-    prompt=render("video",mode,bindings="\n".join(bindings),timeline=timeline(seg, edit, wan_audio=wan_audio),
+    shot_timeline = timeline(seg, edit, wan_audio=wan_audio, performance=mode == "multiref2v")
+    prompt=render("video",mode,bindings="\n".join(bindings),timeline=shot_timeline,
                   style=project_style(data),continuity=seg.get("continuity_note",""))
     cast_lines = []
     for shot in seg["shots"]:
@@ -658,17 +685,35 @@ def observe(agent,data,file,duration,question):
         return read_json(VLM().query(prompt,image_paths=[p[1] for p in pictures],model=data["vlm_model"]))
 
 
-def videos(agent,data,iv):
+def videos(agent,data,iv,*,segment_id=None):
     from models.video_client import VideoClient
-    from core.harness_hooks import adapter_for, TracedClient
+    from core.harness_hooks import adapter_for, adaptive_enabled, TracedClient
     memory = adapter_for(data)
     art=agent._session_artifacts(data)
+    adaptive = memory is not None and adaptive_enabled(data)
     previous=prior_rows(art.get("video_generation",{}),("clips",))
     rows=art["reference_generation"]["scenes"]
     clips=[]
+    spatial = adaptive and os.getenv("LONGVIDEOHARNESS_SPATIAL") == "1"
+    if spatial:
+        from longvideoharness.adapters.spatial_videoclaw import observe as observe_spatial, opening
+        from longvideoharness.spatial import export_memory
+    if adaptive:
+        from core.harness_cues import IMAGE, judge, review_render, apply_text, forecast, scoped_notes, reference_tickets, resolve_references, text_ticket, submission_guard
+        from longvideoharness.diagnostics.protocol import MODEL
     for ep in art["storyboard"]["episodes"]:
+        notes = scoped_notes(memory,forecast(memory,ep["segments"],art,data),ep["episode_number"]) if adaptive else {}
+        pending = {}
+        if adaptive:
+            for planned in ep["segments"]:
+                k = planned["segment_id"]
+                if segment_id is None or k == segment_id:
+                    material = [r for r in rows if r["segment_id"]==k]
+                    pending[k] = (text_ticket(memory,planned,art),reference_tickets(memory,planned,material,art,notes,data))
         for seg in ep["segments"]:
             key=safe_key(seg["segment_id"])
+            if segment_id is not None and key != segment_id:
+                continue
             clip=dict(previous.get(key,{}),id=key,episode=ep["episode_number"],index=seg["segment_number"],
                       name=key,scene_id=seg["scene_id"],duration=seg["total_duration"])
             folder=Path(agent._video_base(safe_key(data["session_id"])))
@@ -682,11 +727,70 @@ def videos(agent,data,iv):
                     raise ValueError("未知视频版本")
                 clip["selected"]=selected
             materials=[r for r in rows if r["segment_id"]==key]
-            prompt,params=video_request(seg,materials,data,clip.get("description"))
-            injected, evidence = memory.video_context(seg,materials) if memory else ([],[])
+            decision = None
+            validate_submission = None
+            edit = clip.get("description")
+            if adaptive and seg["generation_mode"] == "multiref2v":
+                text, references = pending[key]
+                original = seg
+                seg, edits = apply_text(memory,seg,text)
+                if edits and edit and timeline(original,edit)==timeline(original):
+                    edit=None
+                materials = resolve_references(memory,seg,materials,references)
+                decision = memory.select_context(seg,materials,art,notes,
+                    lambda path,quote: judge(IMAGE+quote,[path]), MODEL,
+                    lambda path: not data.get("non_graphic") or allowed_reference(path,data),protocol=IMAGE)
+                if not decision["ready"]:
+                    clip.update(status="waiting",missing_references=decision["missing"],harness_decision=decision["seq"])
+                    handled = {r["brief"]["look_id"] for r in materials if r["id"] in references}
+                    if not any(m["look"] in handled for m in decision["missing"]) and data["video_model"].startswith("wan3.0") and data.get("image_it2i_model"):
+                        from core.harness_repair import enqueue
+                        if edit == timeline(seg):
+                            edit = None
+                        loop,request = enqueue(memory,seg,materials,art,notes,data,decision,edit)
+                        agent._check_cancel()
+                        finished = loop.run(request)
+                        outcome = finished["data"]
+                        clip.update(repair_request=request,repair_status=outcome["status"],repair_reason=outcome["reason"])
+                        if outcome["status"]=="done":
+                            result_event=memory.store.get(outcome["result"])["data"]
+                            path=result_event.get("path",result_event["media"])
+                            if path not in clip.setdefault("versions",[]):
+                                clip["versions"].append(path)
+                            clip.setdefault("records",{})[path]=result_event["native"]
+                            if not clip.get("selected"):
+                                clip["selected"]=path
+                            clip.update(status="done",description=timeline(seg,edit),
+                                        harness_decision=memory.store.get(finished["inputs"][0])["data"]["decision"])
+                            clip.pop("missing_references",None)
+                            version=memory.store.latest("clip_version",memory.media(clip["selected"]))
+                            if version:
+                                memory.store.record("clip_selection",key,dict(media=memory.media(clip["selected"])),inputs=[version])
+                            save_record(state,clip)
+                    clip.setdefault("selected","")
+                    agent._report_progress("视频生成",key,None,data={"asset_complete":dict(type="clips",**clip)})
+                    clips.append(clip)
+                    continue
+                clip.pop("missing_references",None)
+                clip["harness_decision"] = decision["seq"]
+                by_id = {row["id"]:row for row in materials}
+                materials = [dict(by_id[c["slot"]],selected=c["path"]) for c in decision["choices"]]
+                validate_submission = submission_guard(memory,decision,edits,seg)
+                injected, evidence = decision["text"], [decision["seq"]]
+            else:
+                injected, evidence = memory.video_context(seg,materials) if memory else ([],[])
+            prompt,params=video_request(seg,materials,data,edit)
             if injected:
                 prompt += "\n<references>\n[Visual references used in this segment]\n" + "\n".join(injected) + "\n</references>"
-            sig=signature([prompt,params,seg.get("observation_question")])
+            if spatial:
+                constraints, spatial_inputs = opening(memory.store,seg,prompt)
+                evidence.extend(spatial_inputs)
+                if constraints:
+                    prompt += "\n<opening_state>\n" + "\n".join(constraints) + "\n</opening_state>"
+            if validate_submission:
+                validate_submission(dict(params,prompt=prompt))
+            sig=signature([prompt,params,seg.get("observation_question")] + (
+                [[c["candidate"] for c in decision["choices"]]] if decision else []))
             if key in iv.get("regenerate_clips",[]) or not clip.get("selected") or sig!=clip.get("signature"):
                 agent._check_cancel()
                 folder=Path(agent._video_base(data["session_id"]))
@@ -695,12 +799,16 @@ def videos(agent,data,iv):
                 receipt=folder/(key+"_"+sig+".pending")
                 with receipt.open("x") as stream:
                     stream.write(path)
-                client = VideoClient()
+                if adaptive and params["model"].startswith("wan"):
+                    from config import project_dashscope_key
+                    client = VideoClient(dashscope_api_key=project_dashscope_key())
+                else:
+                    client = VideoClient()
                 if memory:
                     parents = memory.video_inputs(seg,materials)
                     context_seq = memory.store.record("video_context",key,
                         dict(text=injected,media=[r["selected"] for r in materials]),inputs=parents+evidence)
-                    client = TracedClient(client, memory, key, [context_seq])
+                    client = TracedClient(client, memory, key, [context_seq],validate_submission)
                 used,_,rewrite=agent._generate_video_with_doctor(client,prompt=prompt,model=params["model"],
                     llm_model=data["llm_model"],context=dict(segment_id=key,mode=seg["generation_mode"]),
                     save_path=path,**{k:v for k,v in params.items() if k!="model"})
@@ -728,8 +836,18 @@ def videos(agent,data,iv):
                 if version is None:
                     version = memory.store.record("clip_version",media,
                         dict(media=media,native=clip.get("records",{}).get(clip["selected"])))
-                memory.store.record("clip_selection",key,dict(media=media),inputs=[version])
-            clip["description"] = timeline(seg, clip.get("description"))
+                selection_seq = memory.store.record("clip_selection",key,dict(media=media),inputs=[version])
+                if spatial:
+                    observe_spatial(memory.store,seg,selection_seq)
+                    export_memory(memory.store)
+                if decision and decision["ready"]:
+                    review_render(memory,seg,version,edits,references,decision)
+            clip["description"] = timeline(seg, edit)
             clips.append(clip)
             agent._report_progress("视频生成",key,None,data={"asset_complete":dict(type="clips",**clip)})
-    return result(data,dict(clips=clips))
+    if segment_id is not None and not clips:
+        raise ValueError("Unknown segment "+segment_id)
+    stage = result(data,dict(clips=clips))
+    if any(c.get("status")=="waiting" for c in clips):
+        stage.update(stage_completed=False,requires_intervention=True)
+    return stage

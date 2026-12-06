@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -euo pipefail
+repo=$(cd "$(dirname "$0")/.." && pwd)
+backend="$repo/video-claw/video-claw/backend"
+# Resolve user-supplied paths against the caller's directory before entering the backend.
+args=()
+path_arg=false
+for arg in "$@"; do
+    if [[ $path_arg == true || ${#args[@]} -eq 0 ]]; then
+        [[ $arg != -* && $arg != /* ]] && arg="$PWD/$arg"
+        path_arg=false
+    fi
+    args+=("$arg")
+    case "$arg" in --media-root|--replay|--manifest|--validation-spec|--production-session|--output) path_arg=true ;; esac
+done
+module=longvideoharness.diagnostics
+for arg in "${args[@]}"; do
+    case "$arg" in --issues) module=longvideoharness.diagnostics.issues ;; --trace|--audit|--validation-spec) module=longvideoharness.diagnostics.investigation ;; esac
+done
+cd "$backend"
+export PYTHONPATH="$repo/longvideoharness:$backend${PYTHONPATH:+:$PYTHONPATH}"
+exec .venv/bin/python -m "$module" "${args[@]}"
