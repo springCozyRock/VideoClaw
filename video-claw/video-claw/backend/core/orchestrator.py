@@ -656,7 +656,7 @@ class WorkflowEngine:
         if not isinstance(intervention, dict):
             return False
         if stage == WorkflowStage.CHARACTER_DESIGN:
-            return isinstance(intervention.get("regenerate_characters"), list) or isinstance(intervention.get("regenerate_settings"), list)
+            return any(isinstance(intervention.get("regenerate_" + group), list) for group in ("characters", "settings", "props"))
         if stage == WorkflowStage.REFERENCE_GENERATION:
             return isinstance(intervention.get("regenerate_scenes"), list)
         if stage == WorkflowStage.VIDEO_GENERATION:
@@ -673,6 +673,7 @@ class WorkflowEngine:
             return {
                 "characters": set(intervention.get("regenerate_characters") or []),
                 "settings": set(intervention.get("regenerate_settings") or []),
+                "props": set(intervention.get("regenerate_props") or []),
             }
         if stage == WorkflowStage.REFERENCE_GENERATION:
             return {"scenes": set(intervention.get("regenerate_scenes") or [])}
@@ -734,6 +735,12 @@ class WorkflowEngine:
                 current_versions = current.get("versions") if isinstance(current.get("versions"), list) else []
                 item_versions = item.get("versions") if isinstance(item.get("versions"), list) else []
                 merged_versions = WorkflowEngine._merge_asset_versions(current_versions, item_versions)
+                if (key in ("characters", "settings", "props") and item.get("signature")
+                        and set(current_versions).issubset(item_versions)
+                        and (item["signature"] != current.get("signature") or not item.get("selected"))):
+                    # A new specification or a failed review supersedes the old approval.
+                    by_id[item_id] = copy.deepcopy(item)
+                    continue
                 if len(item_versions) > len(current_versions):
                     merged_item = {**current, **copy.deepcopy(item)}
                     merged_item["versions"] = merged_versions
@@ -948,7 +955,7 @@ class WorkflowEngine:
                     # 其他阶段正常执行跨阶段同步和赋值
                     if background_item_regeneration:
                         if stage == WorkflowStage.CHARACTER_DESIGN:
-                            keys = ["characters", "settings"]
+                            keys = ["characters", "settings", "props"]
                         elif stage == WorkflowStage.REFERENCE_GENERATION:
                             keys = ["scenes"]
                         elif stage == WorkflowStage.VIDEO_GENERATION:

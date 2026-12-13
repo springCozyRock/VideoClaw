@@ -1,0 +1,1 @@
+Inspect this segment on its own. Describe the visible subject property and preserved context against the criterion. Use only visible evidence. Return JSON with observation (string) and ids (1 or 2 exact frame IDs). ${context}

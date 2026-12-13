@@ -1,0 +1,1 @@
+Still frames are sampled at 1 fps. Use them for visible states. Audio and fine motion between samples require continuous evidence.

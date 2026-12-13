@@ -1,0 +1,2 @@
+${context}
+Only original source and explicitly bound design constraints establish intent. Match all compatible constraints, including later explicit attributes, without inventing state changes. Return target T-number, cite source IDs, copy literals exactly.

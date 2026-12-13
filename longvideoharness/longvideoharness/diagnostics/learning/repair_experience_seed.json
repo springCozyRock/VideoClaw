@@ -1,0 +1,20 @@
+[
+  {
+    "id": "harness_opt_20261208/blind-review",
+    "scope": "single development story, two seeds",
+    "condition": "Bound identity reference specifies the correct garment; submitted text conflicts; the original task also requires a look-back.",
+    "outcome": "counterexample",
+    "method": "Change the conflicting garment wording alone.",
+    "consequence": "The garment matched at both seeds, but the required look-back regressed at both; one sample also duplicated the subject.",
+    "source_sha256": "0ddb4522c666154bfeff2a94e75fac762187f5cc659b84cd1a66b5820f9f8701"
+  },
+  {
+    "id": "harness_opt_20261208/blind-review-followup",
+    "scope": "single development story, two seeds",
+    "condition": "Bound identity reference specifies the correct garment; submitted text conflicts; the original task also requires a look-back.",
+    "outcome": "supported",
+    "method": "Correct the conflicting garment wording and explicitly preserve the already required turn, wind and emotion.",
+    "consequence": "Both follow-ups matched the action; only seed 20261209 passed all five checks. Joint intervention, with one duplicate-subject counterexample at seed 20261208.",
+    "source_sha256": "ef287a887d6b6f61f795ba2289454713b95efe96476d43f286e75cab56e9db40"
+  }
+]

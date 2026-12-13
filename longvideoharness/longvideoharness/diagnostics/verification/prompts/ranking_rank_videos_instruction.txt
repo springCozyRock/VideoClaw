@@ -1,0 +1,2 @@
+
+The last attachment is the same adjacent clip for every alternative. Evaluate each alternative at its cut with this shared clip, and cite shared_evidence={version:{second,fact}} for every anonymous version, with time local to that last attachment. Mark unclear if the relation cannot be established. The shared clip is ${context} relative to each alternative.

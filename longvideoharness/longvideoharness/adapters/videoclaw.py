@@ -93,6 +93,9 @@ class VideoClaw:
                 ev = self.store.get(seq)
                 ctx = self.store.retrieve(task="continuity_review", entities=ev["entities"],
                             evidence=ev["data"]["asset_refs"], position=ev["position"],as_of=seq,budget=5000)
+                if ctx["gaps"]:
+                    groups.append(dict(segment=seg["segment_id"],unit=ev["data"]["unit"],
+                                       missing_evidence=ctx["gaps"],instruction="指定证据未进入上下文，相关结论待核实。"))
                 for item in ctx["items"]:
                     if item["kind"] in ("asset","note") or (
                             item["kind"]=="story_event" and item["position"] < ev["position"]
@@ -156,7 +159,7 @@ class VideoClaw:
         return evidence[:3], refs[:3]
 
     def anticipate(self, segments, artifacts, extract, model):
-        from ..adaptive import prepare_scene
+        from ..adaptive import UnverifiedSceneEvidence, prepare_scene
         settings = {r["id"] for r in artifacts.get("character_design",{}).get("settings",[])}
         groups = {}
         visuals = {}
@@ -173,9 +176,16 @@ class VideoClaw:
                         sources[uid] = shot.get("source_text","")
                         visuals[uid] = shot.get("content","")
         script = self.store.record("script","script",artifacts["script_generation"])
-        return {scope:prepare_scene(self.store,*scope,sources,extract,model,[script],
-                                    visuals={k:visuals[k] for k in sources})
-                for scope,sources in groups.items()}
+        notes = {}
+        for scope, sources in groups.items():
+            scoped_visuals = {k:visuals[k] for k in sources}
+            try:
+                notes[scope] = prepare_scene(self.store,*scope,sources,extract,model,[script],visuals=scoped_visuals)
+            except UnverifiedSceneEvidence as exc:
+                key = "/".join(scope)
+                parents = [self.store.latest(kind,key) for kind in ("scene_sources","scene_shot_visuals")]
+                self.store.record("forecast_unresolved",key,dict(reason=str(exc),model=model),inputs=parents)
+        return notes
 
     def select_context(self, seg, rows, artifacts, notes, inspect, model, eligible, *, protocol=None):
         from ..adaptive import applies_to_segment, candidate_version, decide

@@ -1,0 +1,1 @@
+Read the verified binding/source requirement and all proposed edits. Predict the resulting state. Return JSON {"satisfies":true or false,"reason":"concrete resulting attribute"}. Reject edits that erase, reverse, or only rename the required property. ${context}

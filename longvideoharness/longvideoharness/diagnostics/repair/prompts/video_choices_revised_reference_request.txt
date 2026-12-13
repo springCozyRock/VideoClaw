@@ -1,0 +1,1 @@
+Compare the original and edited reference against the one requested change and fixed conditions. Return JSON {"improved":true or false,"preserved":true or false,"reason":"observed evidence"}. ${context}

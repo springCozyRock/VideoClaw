@@ -1,0 +1,7 @@
+Compare the visible furnishing itself to the following source requirement. Distinguish
+incompatible visible material (conflict), explicit visible agreement (match), and insufficient evidence
+(unclear). Nearby decoration does not establish construction. Return JSON with status and observation.
+Distinguish the functional body and the surfaces actually used by the subject from trim or surface
+decoration. Match requires visible evidence of the specified construction. If a decorated conventional
+object could explain what is visible, choose unclear or conflict and identify the competing evidence.
+Source requirement: 

@@ -1,0 +1,1 @@
+盲化判读。只判断下列一条预注册条件，不猜组别。${context} 如果不能确认、仅一侧可辨或缺乏共同参照，返回unclear。跨片段比较需要逐侧分别描述具体证据。JSON {verdict:match/conflict/unclear,evidence:[{id:附件编号,observed:该附件中可见或可听的具体依据}]}。附件顺序：${context_2}

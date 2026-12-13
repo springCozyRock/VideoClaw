@@ -4,7 +4,7 @@ from copy import deepcopy
 from math import ceil, isclose, isfinite
 
 from prompts.loader import load_prompt
-from core.production_speech import speech_item, attributed_words, narrative_text, quote_options, resolve_utterance, speech_seconds, spoken_text, visual_contains_speech
+from core.production_speech import speech_item, attributed_words, narrative_text, quote_options, resolve_utterance, speech_floor_ms, visual_contains_speech
 
 MODES = ("fflf2v", "multiref2v", "keyframe2v", "grid2v")
 MODELS = {
@@ -199,13 +199,13 @@ def batch_cache(data):
     return None
 
 
-def validated_ask(agent, data, template, validate, *, category="storyboard", **values):
+def validated_ask(agent, data, template, validate, *, category="storyboard", image_paths=(), **values):
     import hashlib
     from pathlib import Path
     from core.production_media import save_record
     cache = None
     folder = batch_cache(data)
-    if folder:
+    if folder and not image_paths:
         fingerprint = [render(category, template, **values), data.get("llm_model")]
         key = hashlib.sha256(json.dumps(fingerprint, ensure_ascii=False).encode()).hexdigest()
         cache = folder / (key + ".json")
@@ -213,16 +213,28 @@ def validated_ask(agent, data, template, validate, *, category="storyboard", **v
         if cache.exists():
             return validate(json.loads(cache.read_text()))
     answer = None
-    for attempt in range(3):
+    limit = 2 if data.get("production_gate") else 3
+    for attempt in range(limit):
         try:
-            result = ask(agent,data,category,template,**values)
+            if image_paths:
+                from core.production_media import review_json
+                agent._check_cancel()
+                result = review_json(render(category, template, **values), image_paths, data)
+                agent._check_cancel()
+            else:
+                result = ask(agent,data,category,template,**values)
             answer = result
             result = validate(result)
             if cache:
                 save_record(cache,answer)
             return result
         except (KeyError, TypeError, IndexError, ValueError) as exc:
-            if attempt == 2:
+            if data.get("production_gate"):
+                from core.production_gate import note
+                note(data,"structured_validation",template,dict(attempt=attempt+1,
+                     error=str(exc),raw_answer=answer,scene=values.get("scene",{}).get("scene_id")
+                     if isinstance(values.get("scene"),dict) else None))
+            if attempt + 1 == limit:
                 raise
             if "validation_feedback" in values:
                 feedback = dict(validation_error=str(exc), previous_answer=answer)
@@ -362,6 +374,7 @@ def plan_episode(agent, data, episode, script, caps):
             u["spoken_line"] = u["text"] if dialogue else ""
             u["speech"] = [speech_item(dialogue[0], dialogue[2], direction=dialogue[1])] if dialogue else []
             items.append(dict(unit_id=u["unit_id"], text=narrative_text(u["text"]),
+                              speech_floor_s=speech_floor_ms(u["speech"]) / 1000,
                               quote_options=[dict(quote_index=i, text=q) for i,q in enumerate(
                                   quote_options(narrative_text(u["text"])), start=1)], spoken_line=u["spoken_line"], speech=u["speech"], is_entry=u["is_entry"]))
             expected.append((sid,u["unit_id"]))
@@ -444,25 +457,60 @@ def plan_episode(agent, data, episode, script, caps):
                 if pos < 0:
                     raise ValueError(f"Missing original speech in {sid}/{uid}: {words}")
                 cursor = pos + len(words)
-        speech_load = {}
-        for sid,uid in expected:
-            line = source_scenes[sid][1][uid]["spoken_line"]
-            words = spoken_text(line) if line else " ".join(item["text"] for item in audio.get((sid,uid),[]))
-            speech_load[sid,uid] = speech_seconds(words)
-        estimate = sum(speech_load.values())
+        floors = {}
+        for sid, uid in expected:
+            unit = source_scenes[sid][1][uid]
+            lines = unit["speech"] or audio.get((sid, uid), [])
+            ms = speech_floor_ms(lines)
+            if ms > 1000 * caps["max_seconds"]:
+                raise EpisodeTimingConflict(
+                    f"{sid}/{uid} 原声至少需要 {ms / 1000:.2f} 秒，单段上限 {caps['max_seconds']} 秒。"
+                    f"请在自然句界拆分该剧本单元：{' '.join(item['text'] for item in lines)}")
+            floors[sid, uid] = ms or (1000 if seconds is None else 1)
+        estimate = sum(floors.values()) / 1000
         if seconds is not None and estimate > seconds:
-            busiest = max(speech_load,key=speech_load.get)
-            raise EpisodeTimingConflict(f"本集要求 {seconds} 秒，原声按自然语速估算需约 {estimate:.1f} 秒，"
-                                        f"最长原声单元 {busiest}；已保留原文")
-        for p in plans:
-            load = sum(speech_load[p["scene_id"],uid] for uid in p["unit_ids"])
-            # With no episode deadline, give the original words room before asking
-            # for new cuts. Silent shots still need a visible beat.
-            if seconds is None:
-                natural = ceil(sum(max(1, speech_load[p["scene_id"],uid]) for uid in p["unit_ids"]))
-                p["target_duration_s"] = max(p["target_duration_s"], min(caps["max_seconds"], natural))
-            if load > p["target_duration_s"]:
-                raise ValueError(f"{p['scene_id']}/{p['unit_ids']} needs about {load:.1f} seconds of speech. Reallocate time within the episode.")
+            busiest = max(floors, key=floors.get)
+            raise EpisodeTimingConflict(
+                f"本集要求 {seconds} 秒，原声及无声镜头至少需要 {estimate:.2f} 秒。"
+                f"最长单元 {busiest} 需要 {floors[busiest] / 1000:.2f} 秒。")
+
+        # Split overloaded groups at original unit boundaries, preserving the chosen words.
+        timed = []
+        required = []
+        for plan in plans:
+            sid = plan["scene_id"]
+            groups = []
+            ids, load = [], 0
+            for uid in plan["unit_ids"]:
+                ms = floors[sid, uid]
+                if load + ms > 1000 * caps["max_seconds"]:
+                    groups.append((ids, load))
+                    ids, load = [], 0
+                ids.append(uid)
+                load += ms
+            groups.append((ids, load))
+            for ids, load in groups:
+                minimum = max(caps["min_seconds"], ceil(load / 1000))
+                required.append(minimum)
+                if len(groups) == 1:
+                    timed.append(dict(plan, target_duration_s=max(minimum, plan["target_duration_s"])))
+                else:
+                    timed.append(dict(plan, unit_ids=ids, target_duration_s=minimum,
+                                      embedded_speech=[v for v in plan.get("embedded_speech", [])
+                                                       if v["unit_id"] in ids]))
+        if seconds is not None:
+            if sum(required) > seconds:
+                raise ValueError(f"These segment boundaries need {sum(required)} seconds for the original lines. "
+                                 f"Regroup adjacent units within scenes to meet the {seconds}-second target.")
+            excess = sum(p["target_duration_s"] for p in timed) - seconds
+            for index in sorted(range(len(timed)), key=lambda i: timed[i]["target_duration_s"] - required[i], reverse=True):
+                if excess <= 0:
+                    break
+                p = timed[index]
+                take = min(excess, p["target_duration_s"] - required[index])
+                p["target_duration_s"] -= take
+                excess -= take
+        plans = timed
         return plans, seconds, audio
 
     plans, seconds, audio = validated_ask(agent,data,"segment_plan",validate,capabilities=caps,
@@ -487,12 +535,13 @@ def design_episode(agent, data, episode, script, prior):
     memory = adapter_for(data)
     cues = memory is not None and adaptive_enabled(data)
     if cues:
-        from core.harness_cues import forecast, text_ticket, apply_text
+        from longvideoharness.diagnostics.repair.cues import forecast, text_ticket, apply_text
         art = dict(agent._session_artifacts(data),script_generation=script)
     tickets = []
     for p in plans:
         scene, by_id = source_scenes[p["scene_id"]]
-        group = [by_id[k] for k in p["unit_ids"]]
+        group = [dict(by_id[k], speech_floor_s=speech_floor_ms(by_id[k]["speech"]) / 1000)
+                 for k in p["unit_ids"]]
         scene_info = {k:v for k,v in scene.items() if k not in ("content","line_paragraph_ids")}
         keys = scene["assets"]
         if paragraphs:
@@ -535,10 +584,6 @@ def design_episode(agent, data, episode, script, prior):
                 shot["spoken_line"] = unit["spoken_line"]
                 shot["speech"] = unit["speech"]
                 shot["speech_separated"] = True
-                if seg["generation_mode"] == "multiref2v" and not (
-                    "performance_beats" in shot or "performance_hold" in shot
-                ):
-                    raise ValueError(f"{shot['unit_id']}: specify performance_beats or a deliberate performance_hold")
 
             durations = [float(shot["duration"]) for shot in seg["shots"]]
             if not durations or any(not isfinite(d) or d <= 0 for d in durations):
@@ -547,8 +592,8 @@ def design_episode(agent, data, episode, script, prior):
             budget_ms = duration * 1000
             total = sum(durations)
             proposed = [weight * budget_ms / total for weight in durations]
-            minimum = [max(1, ceil(1000 * sum(speech_seconds(spoken_text(line))
-                       for line in shot["spoken_line"].splitlines()))) for shot in seg["shots"]]
+            minimum = [speech_floor_ms(shot["speech"]) or (1000 if target is None else 1)
+                       for shot in seg["shots"]]
             spare = budget_ms - sum(minimum)
             if spare < 0:
                 raise ValueError(f"{scene['scene_id']}/{p['unit_ids']}: {budget_ms} ms budget, {sum(minimum)} ms required by the source speech")
@@ -588,6 +633,9 @@ def design_episode(agent, data, episode, script, prior):
         request_seq = memory.store.record("review_request",review_key,
             dict(prompt=render("storyboard","staging_continuity",context=context), memory_context=evidence,
                  model=data["llm_model"]), inputs=parents)
+    if data.get("production_gate"):
+        from core.production_gate import storyboard
+        context["detected_problems"] = storyboard(data,segments)
     review = ask(agent,data,"storyboard","staging_continuity",context=context)
     if memory:
         decision = memory.store.record("review_response",review_key,review,inputs=[request_seq])
@@ -616,8 +664,15 @@ def design_episode(agent, data, episode, script, prior):
         segments = [apply_text(memory,s,text_ticket(memory,s,art))[0] if s != verified[s["segment_id"]]
                     else s for s in segments]
     if memory:
-        for seg in segments:
-            memory.segment(seg, selected, "reviewed", script_seq=script_seq, decision=decision)
+        boards=[memory.segment(seg, selected, "reviewed", script_seq=script_seq, decision=decision)[0] for seg in segments]
+        if cues:
+            from longvideoharness.diagnostics.detection.storyboard_inputs import queue
+            queue(memory,boards,selected)
+    if data.get("production_gate"):
+        from core.production_gate import note
+        note(data,"storyboard_selection",str(episode["episode_number"]),dict(review=review,remaining=issues))
+        if review["patches"]:
+            storyboard(data,segments)
     return dict(episode_number=episode["episode_number"],episode_title=episode["act_title"],segments=segments,issues=issues,
                 **({"scenes":[{k:v for k,v in scene.items() if k not in ("content","line_paragraph_ids")}
                               for scene in episode["scenes"]]} if paragraphs else {}),

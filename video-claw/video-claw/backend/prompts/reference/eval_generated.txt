@@ -1,0 +1,10 @@
+# Task
+Inspect the generated {kind} using its written brief and the supplied candidate images. Only visible defects that affect the intended use warrant a correction.
+# Input
+Brief: {brief}
+Project style: {style}
+# Checks
+{checks}
+For a character sheet, compare the visible face, proportions, markings and clothing across its views. Base every finding on a specific view or region of the generated sheet. A separate character identity match is outside this check.
+# Output
+{output}

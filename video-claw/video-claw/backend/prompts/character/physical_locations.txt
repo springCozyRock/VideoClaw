@@ -1,8 +1,0 @@
-<instructions>
-Identify the physical locations described in these upstream entries: {catalog}
-Identify each building, room or zone and its fixed landmarks. Group entries for the same room despite different names, shooting times, lighting, occupants or temporary furnishings. Keep different households, buildings, floors and rooms separate. Choose a location name without a time of day. Include each source ID exactly once and use one of its source_ids as each setting_id. Preserve established names.
-</instructions>
-
-<output_format>
-Return only JSON: {{"locations":[{{"setting_id":"set_1","name":"Shipyard workshop","source_ids":["set_1","set_3"]}},{{"setting_id":"set_2","name":"Harbor duty room","source_ids":["set_2"]}}]}}
-</output_format>

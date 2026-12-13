@@ -9,7 +9,7 @@ Images: {images_list}
 </inputs>
 
 <instructions>
-Score the ten criteria, adding one for a match and subtracting one for a miss, up to ten: location; layout; lighting; palette; style; completeness; perspective; composition; clarity; absence of unrelated text or overlays. Select the highest score, choosing the first candidate in a tie. Return only JSON with zero-based image indices:
+Score the ten criteria, adding one for a match and subtracting one for a miss, up to ten: location; layout; lighting; palette; style; completeness; perspective; composition; clarity; absence of unrelated text or overlays. Rank candidates free of unrequested overlaid text and page borders first; allow contextual lettering on physical objects. Within that group select the highest score, choosing the first candidate in a tie. Return only JSON with zero-based image indices:
 </instructions>
 
 <example>

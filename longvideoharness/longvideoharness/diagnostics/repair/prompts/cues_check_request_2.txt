@@ -1,0 +1,1 @@
+Image 1 is the original. Choose the best usable version for this requirement: ${context}. Weigh visible construction and preservation of scene layout, style and all other objects. Prefer the original on a tie. Return JSON {"best":1-based image number,"reason":"visible evidence"}.

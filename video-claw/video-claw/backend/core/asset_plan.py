@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 
 from core.production import catalog, render, validated_ask
-from core.production_media import review_json, safe_key, save_record, signature
+from core.production_media import safe_key, save_record, signature
 
 
 class ReadParagraphs(Exception):
@@ -14,6 +14,14 @@ class ReadParagraphs(Exception):
 
 
 GROUPS = {"characters": "character_id", "settings": "setting_id", "props": "prop_id"}
+
+
+def location_name_key(name):
+    # An ambiguous label requests clarification from the planner; it never merges rooms by itself.
+    words = re.sub(r"\b(early morning|late afternoon|late evening|daytime|daylight|daybreak|nighttime|"
+                   r"morning|noon|midday|afternoon|evening|night|day|dawn|dusk)\b", " ", name.casefold())
+    words = re.sub(r"清晨|早晨|上午|中午|午后|下午|傍晚|黄昏|夜晚|夜间|深夜|白天|日间", " ", words)
+    return " ".join(re.findall(r"[^\W_]+", words))
 
 
 def collect_images(agent, data, script):
@@ -37,81 +45,37 @@ def collect_images(agent, data, script):
     return [dict(path=path, **row) for path, row in images.items()]
 
 
-def reference_style(clip, brief, data, folder):
-    from core.story_materials import clip_frames
-    import tempfile
-    duration = clip["duration"]
-    times = [round(duration * ratio, 3) for ratio in (.1, .35, .6, .85)]
-    prompt = render("character", "video_style", times=times, brief=brief, purpose=clip["purpose"])
-    digest = hashlib.sha256(Path(clip["path"]).read_bytes()).hexdigest()
-    cache = folder / ("video_style_" + signature([digest, prompt, data["vlm_model"]]) + ".json")
-    if cache.is_file():
-        return json.loads(cache.read_text())["style"]
-    with tempfile.TemporaryDirectory() as temp:
-        frames = clip_frames(clip, times, temp)
-        result = review_json(prompt, frames, data)
-    if not isinstance(result, dict) or not isinstance(result.get("style"), str) or not result["style"].strip():
-        raise ValueError("参考视频缺少有效的画风描述")
-    save_record(cache, result)
-    return result["style"]
-
-
 def plan_assets(agent, data, script, folder):
     images = collect_images(agent, data, script)
-    inventory = [dict(image=i, name=Path(row["path"]).name, owners=row["owners"])
+    # The benchmark importer supplies authoritative character-to-image assignments.
+    official_refs = {
+        key: asset["source_refs"] for key, asset in script.get("asset_catalog", {}).items()
+        if script.get("entity_clues") and asset["group"] == "characters" and asset.get("source_refs")
+    }
+    official_paths = {ref["path"] for refs in official_refs.values() for ref in refs}
+    inventory = [dict(image=i, name=Path(row["path"]).name, owners=row["owners"],
+                      binding_fixed=row["path"] in official_paths)
                  for i,row in enumerate(images, 1)]
     story = any("paragraphs" in ep for ep in script["episodes"])
-    template = "story_assets" if story else "asset_plan"
     scenes = [scene for ep in script["episodes"] for scene in ep.get("scenes", [])]
     seeds = {group:script.get(group, []) for group in GROUPS}
     user_input = data.get("user_textbox_input") or data.get("idea", "")
     register = {row.get("path"): row for row in script.get("material_register", []) if row.get("path")}
     observations = []
-    pending = []
+    attachments = []
     for i, image in enumerate(images, 1):
         material = register.get(image["path"], {})
         if material.get("purpose"):
             inventory[i-1]["purpose"] = material["purpose"]
+        if image["path"] in official_paths:
+            continue
         if "observation" in material and material["sha256"] == image["sha256"]:
             observations.append(dict(image=i, evidence=material["observation"]["visual"]))
-        else:
-            pending.append(i)
-    if pending:
-        attachments = [dict(inventory[n-1], image=i) for i,n in enumerate(pending, 1)]
-        prompt = render("character", "bind_sources", images=attachments, brief=user_input,
-                        names={g:[e["name"] for e in group] for g,group in seeds.items()})
-        key = signature([prompt, [images[n-1]["sha256"] for n in pending], data["vlm_model"]])
-        cache = folder / ("image_observations_" + key + ".json")
-        observed = json.loads(cache.read_text()) if cache.exists() else review_json(prompt,[images[n-1]["path"] for n in pending],data)
-        rows = observed["images"]
-        if sorted(o["image"] for o in rows) != list(range(1,len(pending)+1)):
-            raise ValueError("参考图观察未逐张覆盖输入")
-        observations.extend(dict(o, image=pending[o["image"]-1]) for o in rows)
-        if not cache.exists():
-            save_record(cache, observed)
+        elif not image["owners"]:
+            attachments.append(image["path"])
+            inventory[i-1]["attachment"] = len(attachments)
 
     source_ids = {s["source_setting_id"] for s in scenes if s.get("source_setting_id")}
-    locations = {}
-    if len(source_ids) > 1:
-        # Imported labels can describe time-of-day as if it were a new entity.
-        # Compare geography on its own before the larger production plan.
-        def check_locations(answer):
-            mapping = {}
-            for place in answer["locations"]:
-                members = place["source_ids"]
-                if place["setting_id"] not in members or not place["name"].strip():
-                    raise ValueError("Use one original ID and a common name for each physical location")
-                for member in members:
-                    if member in mapping:
-                        raise ValueError(f"Duplicate source location: {member}")
-                    mapping[member] = dict(setting_id=place["setting_id"], name=place["name"])
-            if set(mapping) != source_ids:
-                raise ValueError(f"Location coverage must exactly match {sorted(source_ids)}")
-            return mapping
-        settings = [dict(id=s["setting_id"], name=s["name"], description=s["description"])
-                    for s in seeds["settings"] if s["setting_id"] in source_ids]
-        locations = validated_ask(agent, data, "physical_locations", check_locations, category="character",
-                                  catalog=dict(settings=settings))
     planning_scenes = []
     shot_visuals = {}
     for scene in scenes:
@@ -134,8 +98,6 @@ def plan_assets(agent, data, script, folder):
                     descriptions.append(visual[0].rstrip())
             if descriptions:
                 row["content"] = "\n".join(descriptions)
-        if scene.get("source_setting_id") in locations:
-            row["physical_location"] = locations[scene["source_setting_id"]]
         planning_scenes.append(row)
 
     source_text = "\n".join([user_input, *(s["content"] for s in scenes)])
@@ -160,12 +122,10 @@ def plan_assets(agent, data, script, folder):
             requested = plan["read_paragraphs"]
             if (not isinstance(requested,list) or not requested or
                     any(not isinstance(pid,str) or pid not in paragraph_text for pid in requested)
-                    or "requested_excerpts" in values["evidence"]):
+                    or "requested_excerpts" in values["source"]):
                 raise ValueError("Use available paragraph IDs once; then return the catalog")
             raise ReadParagraphs(requested)
         plan = deepcopy(plan)
-        if not isinstance(plan["visual_style"],str) or not plan["visual_style"].strip():
-            raise ValueError("Missing project visual_style")
         if previous_plan:
             # Preserve established rows even when the response contains only additions.
             for group, field in GROUPS.items():
@@ -181,7 +141,6 @@ def plan_assets(agent, data, script, folder):
                     extras = [look for look in updated.get("looks",[]) if look.get("look_id") not in known]
                     current[key] = dict(old, looks=[*known.values(),*extras])
                 plan[group] = list(current.values())
-            plan["visual_style"] = previous_plan["visual_style"]
         ids = set()
         for group, field in GROUPS.items():
             for entity in plan[group]:
@@ -219,6 +178,7 @@ def plan_assets(agent, data, script, folder):
         if not plan["settings"]:
             raise ValueError("Supply the filming location in the asset catalog")
         scene_bindings = {}
+        locations = {}
         if not story:
             bases = {a["entity_id"]:key for key,a in assets.items() if not a["base"]}
             states = {}
@@ -239,15 +199,30 @@ def plan_assets(agent, data, script, folder):
                 states[sid] = dict(setting_id=scene["setting_id"], assets=refs, time=scene["time"], appearance=scene["appearance"])
             if set(states) != {s["scene_id"] for s in scenes}:
                 raise ValueError(f"Use exactly these scene IDs: {[s['scene_id'] for s in scenes]}. Received {list(states)}. Do not give paragraphs or shots separate scene IDs.")
-            owners = {}
+            location_names = {}
+            for place in plan["settings"]:
+                members = place.get("source_ids", [])
+                if not isinstance(members, list) or (members and place["setting_id"] not in members):
+                    raise ValueError("Choose the canonical setting_id from its source_ids")
+                if members:
+                    name_key = location_name_key(place["name"])
+                    if name_key in location_names:
+                        raise ValueError(f"Settings {location_names[name_key]} and {place['setting_id']} have the same "
+                                         "place name apart from time or punctuation. Merge their source_ids and "
+                                         "assign both sets of scenes to one location. If the source establishes "
+                                         "distinct spaces, name the actual room, building or household for each.")
+                    location_names[name_key] = place["setting_id"]
+                for member in members:
+                    if member in locations:
+                        raise ValueError(f"Duplicate source location: {member}")
+                    locations[member] = place["setting_id"]
+            if set(locations) != source_ids:
+                raise ValueError(f"Cover each source location exactly once: {sorted(source_ids)}")
             missing_cast = []
             for scene in scenes:
                 original = scene.get("source_setting_id")
-                resolved = states[scene["scene_id"]]["setting_id"]
-                if original in locations and resolved != locations[original]["setting_id"]:
-                    raise ValueError(f"Use physical_location {locations[original]} in {scene['scene_id']} and remove duplicate spaces")
-                if original and owners.setdefault(original, resolved) != resolved:
-                    raise ValueError(f"Scenes with source location {original} point to different entities")
+                if original and states[scene["scene_id"]]["setting_id"] != locations[original]:
+                    raise ValueError(f"Use setting {locations[original]} for scene {scene['scene_id']}")
                 cast = {assets[k]["entity_id"] for k in states[scene["scene_id"]]["assets"]}
                 missing = sorted(set(scene.get("cast_ids", [])) - cast)
                 if missing:
@@ -265,15 +240,23 @@ def plan_assets(agent, data, script, folder):
                           if assets[k]["group"] == "settings"}
             if any(p["setting_id"] not in used_places for p in plan["settings"]):
                 raise ValueError("Remove settings not used in any scene")
-            for place in plan["settings"]:
-                place["source_ids"] = [src for src,dst in owners.items() if dst==place["setting_id"]]
             scene_bindings["scenes"] = states
         bound = set()
+        image_numbers = {image["path"]: i for i,image in enumerate(images, 1)}
+        for key, refs in official_refs.items():
+            if key not in assets or assets[key]["group"] != "characters":
+                raise ValueError(f"Keep the original character look {key} for its assigned source image")
+            assets[key]["source_refs"] = list(refs)
+            bound.update((image_numbers[ref["path"]], assets[key]["entity_id"]) for ref in refs)
         for binding in plan["bindings"]:
             number, key, use = binding["image"], binding["look_id"], binding["purpose"]
-            if type(number) is not int or not 1 <= number <= len(images) or key not in assets or not use.strip():
-                raise ValueError("Invalid reference image binding")
+            if type(number) is not int or not 1 <= number <= len(images):
+                raise ValueError("Invalid reference image number")
             image = images[number-1]
+            if image["path"] in official_paths:
+                continue
+            if key not in assets or not use.strip():
+                raise ValueError("Invalid reference image binding")
             assets[key].setdefault("source_refs",[]).append(dict(path=image["path"], sha256=image["sha256"],purpose=use))
             bound.add((number,assets[key]["entity_id"]))
         if previous_plan:
@@ -285,22 +268,20 @@ def plan_assets(agent, data, script, folder):
                             if (image["path"],image["sha256"]) == (ref["path"],ref["sha256"]):
                                 bound.add((i,old_asset["entity_id"]))
         for i,image in enumerate(images,1):
-            if any((i,o["entity_id"]) not in bound for o in image["owners"]):
+            if any((i, locations.get(o["entity_id"], o["entity_id"])) not in bound for o in image["owners"]):
                 raise ValueError("Retain the user-specified entity for each assigned image")
-        return dict(visual_style=plan["visual_style"], asset_catalog=assets, **scene_bindings,
+        return dict(visual_style=style, asset_catalog=assets, **scene_bindings,
                     **{g:plan[g] for g in GROUPS},
                     **({"episode_versions":episode_versions} if story else {}))
 
-    style = data.get("style") or script.get("visual_style", "")
-    for clip in data.get("video_references") or []:
-        observation = register.get(clip["path"], {}).get("observation")
-        style += "\n" + (observation["visual"] if observation else reference_style(clip, user_input, data, folder))
-    values = dict(catalog=seeds, scenes=dict(required_scene_ids=[s["scene_id"] for s in scenes], items=planning_scenes), brief=user_input, style=style.strip(),
-                  images=inventory, observations=observations)
+    saved_plan = agent._session_artifact(data, "character_design").get("asset_plan", {})
+    style = script.get("visual_style") or saved_plan.get("visual_style") or data.get("style") or ""
+    model = data["vlm_model"] if attachments else data["llm_model"]
+    values = dict(catalog=seeds, mode="paragraphs" if story else "scenes", brief=user_input,
+                  style=style.strip(), images=inventory, observations=observations, validation_feedback="")
     if story:
-        values.pop("scenes")
-        settings_key = signature([values, data["llm_model"], [r["sha256"] for r in images],
-                                  [r["path"] for r in images], render("character",template,**values,evidence={})])
+        settings_key = signature([render("character", "asset_plan", source={}, **values), model,
+                                  [(r["path"], r["sha256"]) for r in images]])
         if state.get("settings_key") == settings_key:
             prior_versions = state["episodes"]
             if prior_versions == episode_versions:
@@ -312,10 +293,18 @@ def plan_assets(agent, data, script, folder):
                 episodes = [ep for ep in episodes if str(ep["episode_number"]) not in prior_versions]
         paragraph_text = {p["paragraph_id"]:p["content"] for ep in episodes for p in ep["paragraphs"]}
         evidence = story_evidence(episodes)
-        values["evidence"] = evidence
+        values["source"] = evidence
         source_text += "\n" + "\n".join(q for row in evidence["entities"]
                                          for quotes in row.get("evidence",{}).values() for q in quotes)
-    key = signature([render("character",template,**values), data["llm_model"], [i["sha256"] for i in images]])
+    else:
+        values["source"] = dict(required_scene_ids=[s["scene_id"] for s in scenes], items=planning_scenes)
+        if len(source_ids) > 1:
+            similar = {}
+            for place in seeds["settings"]:
+                if place["setting_id"] in source_ids:
+                    similar.setdefault(location_name_key(place["name"]), []).append(place["setting_id"])
+            values["source"]["location_ids_to_compare"] = [ids for ids in similar.values() if len(ids) > 1]
+    key = signature([render("character","asset_plan",**values), model, [i["sha256"] for i in images]])
     cache = folder / ("asset_plan_" + key + ".json")
     if cache.exists():
         # Rebind source paths even if an identical upload has moved.
@@ -333,10 +322,10 @@ def plan_assets(agent, data, script, folder):
         save_record(cache, raw)
         return result
     try:
-        result = validated_ask(agent,data,template,checked,category="character",**values)
+        result = validated_ask(agent,data,"asset_plan",checked,category="character",image_paths=attachments,**values)
     except ReadParagraphs as request:
-        values["evidence"]["requested_excerpts"] = {pid:paragraph_text[pid] for pid in request.args[0]}
-        result = validated_ask(agent,data,template,checked,category="character",**values)
+        values["source"]["requested_excerpts"] = {pid:paragraph_text[pid] for pid in request.args[0]}
+        result = validated_ask(agent,data,"asset_plan",checked,category="character",image_paths=attachments,**values)
     if story:
         save_record(state_path,dict(plan=result, episodes=episode_versions, settings_key=settings_key))
     return result
@@ -345,6 +334,8 @@ def plan_assets(agent, data, script, folder):
 def planned_script(script, plan):
     if not plan:
         return script
+    if script.get("visual_style"):
+        plan = dict(plan, visual_style=script["visual_style"])
     if any("paragraphs" in ep for ep in script["episodes"]):
         return dict(script, **{k:v for k,v in plan.items() if k not in ("paragraphs","scenes")})
     episodes = [dict(ep, scenes=[dict(s, **plan["scenes"][s["scene_id"]]) for s in ep["scenes"]])

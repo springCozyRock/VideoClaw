@@ -13,3 +13,6 @@ include = ["longvideoharness*"]
 
 [project.scripts]
 longvideoharness-replay = "longvideoharness.replay:main"
+
+[tool.setuptools.package-data]
+"longvideoharness.diagnostics" = ["*/prompts/*.txt", "detection/*.yaml", "detection/*.json", "learning/*.json"]

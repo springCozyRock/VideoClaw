@@ -54,8 +54,11 @@ def main():
  parser.add_argument('--metric',required=True,choices=REGISTRY)
  parser.add_argument('--videos',type=Path);parser.add_argument('--prompt',type=Path);parser.add_argument('--script',type=Path)
  parser.add_argument('--camera',type=Path);parser.add_argument('--characters',type=Path)
+ parser.add_argument('--complete-movie',type=Path,help='Verified full source film for state shift persistence')
  parser.add_argument('--output-root',type=Path,default=ROOT/'experiments/msvbench/evaluation')
  args=parser.parse_args()
+ if args.complete_movie and (args.metric!='state_shift_persistence' or not args.complete_movie.is_file()):
+  parser.error('--complete-movie requires an existing film and the state_shift_persistence metric')
  for value in (args.method,args.story):
   if not re.fullmatch(r'[A-Za-z0-9_.-]+',value) or value in ('.','..'):parser.error('Unsafe method/story identifier')
  cls=configure();evaluator=cls();paths=evaluator.get_input_paths(args.story,args.method)
@@ -89,6 +92,9 @@ def main():
    provenance['camera_frame_cap_override'] = int(os.environ['MSVBENCH_CAMERA_MAX_FRAMES'])
   provenance['result_audit']='Separate native scores, execution errors and comparison diagnostics; native aggregation unchanged'
   provenance['input_isolation']='Per-metric shot symlinks; native concatenations never enter source shot directory'
+  if args.complete_movie:
+   movie=args.complete_movie.resolve()
+   provenance['complete_movie']={'path':str(movie),'sha256':hashlib.sha256(movie.read_bytes()).hexdigest()}
   current_hash=hashlib.sha256(json.dumps(provenance,sort_keys=True).encode()).hexdigest()
   statusfile=out/'status.json'
   if statusfile.exists():
@@ -97,6 +103,10 @@ def main():
    if prior.get('input_protocol_sha256')!=current_hash:raise RuntimeError('Inputs/protocol changed: choose a new --output-root to preserve prior evidence')
   dump(out/'protocol.json',provenance);os.environ['MSVBENCH_AUDIT_DIR']=str(out/'judge_calls')
   staged=out/'shot_inputs';staged.mkdir(exist_ok=True)
+  if args.complete_movie:
+   complete=staged/'complete_movie.mp4'
+   if not complete.exists():complete.symlink_to(movie)
+   elif complete.resolve()!=movie:raise RuntimeError('Unexpected staged complete movie: '+str(complete))
   for source in files:
    link=staged/source.name
    if not link.exists():link.symlink_to(source)

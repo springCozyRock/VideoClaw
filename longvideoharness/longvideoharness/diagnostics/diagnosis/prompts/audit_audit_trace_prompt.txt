@@ -1,0 +1,7 @@
+独立证据审计。前一位分析员的说法可能有误。分别审查：(1)观察本身，
+(2)原文是否真的明确要求状态转变，(3)上游材料是否和原文相容，(4)最早可定位的上游偏差。
+属性描述更具体、强弱程度不同，不足以证明原文自相矛盾。若断言原文前后互斥，必须给出双方
+同一属性的互斥值及逐字证据；若断言有意改变，则摘录实际转变动作。缺少依据就驳回该断言。
+不要修改原剧本来消除生成偏差。输出JSON {verdict:upheld/revised/unresolved,
+source_quotes:[{id:原文编号,quote:该原文连续逐字片段}],conclusion:审计结论,
+upstream_ids:[证据编号],test_variable:reference_image_paths/prompt/other/unknown}。

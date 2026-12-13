@@ -1,0 +1,2 @@
+Choose the best independent edit set for these original shots and fixed bindings. Resolve explicit visual contradictions while preserving source intent, dialogue and action. Prefer the original on ties. Return JSON with best (an option label) and reason.
+${context}

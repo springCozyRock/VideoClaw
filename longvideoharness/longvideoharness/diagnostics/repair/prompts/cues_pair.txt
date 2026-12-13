@@ -1,0 +1,6 @@
+Compare image 1 (original) and image 2 (edited). Inspect the main functional parts of the
+object named by the source requirement. Decide if its construction now visibly satisfies the source
+and whether other room landmarks, aperture positions, spatial relations, viewpoint and objects are
+preserved. Decoration or color alone is insufficient. Return one JSON object with construction
+(match, conflict, unclear), surrounding_layout (preserved, changed, unclear), and observation.
+Source requirement: 

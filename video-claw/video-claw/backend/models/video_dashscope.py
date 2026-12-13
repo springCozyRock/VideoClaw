@@ -199,6 +199,12 @@ class DashscopeVideoClient:
                 media.extend({"type": "reference_audio", "url": self._to_media_url(path)} for path in voices)
             kwargs = dict(api_key=self.api_key,model=model,prompt=prompt,media=media,duration=duration,
                           resolution=resolution or "720P",ratio=video_ratio,watermark=watermark)
+            if seed is not None:
+                kwargs["seed"] = seed
+            if audio is not None:
+                kwargs["audio"] = audio
+            if prompt_extend is not None:
+                kwargs["prompt_extend"] = prompt_extend
             rsp = submit_once(lambda: VideoSynthesis.async_call(**kwargs), prompt=prompt)
         elif self._is_reference_to_video_model(model):
             media = self._build_reference_to_video_media(

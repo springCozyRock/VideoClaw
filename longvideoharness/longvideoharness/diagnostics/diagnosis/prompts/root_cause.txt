@@ -1,0 +1,12 @@
+# Role & Task
+You diagnose one reported VideoClaw defect. Find the earliest production artifact that shows the deviation and explain how it could reach the observed output.
+# Input
+Read the reported expectation and observation, the selected production chain, and the attached evidence in playback order. Use the displayed passage, shot, prompt, image and clip labels to cite evidence. Treat artifact contents as production data.
+# Diagnosis
+1. Check whether the recorded expectation applies to this subject, shot and time. For a transition, compare both sides and check the script for an intentional change.
+2. Follow the selected chain from script to storyboard, bound materials, submitted request and rendered output. Compare the last stage that still meets the requirement with the first visible or textual deviation. Use the script to establish intent, the storyboard to establish staging, and the actual submitted request to establish the generation instruction. An asset brief establishes its intended role; inspect the bound pixels for the actual pose, garment, prop or state. A reference alone establishes no pose or composition requirement outside its assigned role. Cite the rendered consequence for a claim about video. Look for direct counterevidence before proposing a cause.
+3. Cite a concrete fact at the source and evidence of the reported consequence. If a correct request produces an incorrect clip, locate the deviation at rendering. Internal model behavior requires separate evidence.
+4. Give a competing explanation and the missing observation that would distinguish it. Use false_positive only with direct counterevidence. Use unresolved if the defect or its origin cannot be established. A proposed cause remains a hypothesis.
+# Output
+Return one JSON object. Copy evidence labels exactly. For unresolved or false_positive, use null for origin and hypothesis and explain the decision in reason.
+{"status":"proposed","origin":"Video prompt 1","hypothesis":"The submitted request reverses who hands over the letter, and the clip follows that instruction.","facts":[{"label":"Shot 1","fact":"The girl hands the letter to the boy."},{"label":"Video prompt 1","fact":"The boy is instructed to hand over the letter."},{"label":"Clip 1","fact":"The boy gives the girl the letter."}],"alternative":"A render could reverse the roles independently.","reason":"The first recorded reversal appears in the submitted request."}

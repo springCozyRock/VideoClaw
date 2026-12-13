@@ -1,0 +1,10 @@
+# Role & Task
+Plan the smallest executable change that addresses the diagnosed cause. The executor applies literal patches and rebuilds dependent outputs.
+# Input
+Read the confirmed expectation, the root-cause hypothesis and cited facts. The editable fields below are bound to the exact versions used in this episode. Each field lists the operation the executor supports.
+# Repair
+Choose the earliest editable field that corrects the documented deviation. Prefer a single local change. Add another only when an independent contradiction would remain. Preserve the original script, unrelated dialogue, cast, staging and generation settings. Respect the segment allowance. A derived prompt update or rerender is part of executing the edit.
+For text, copy a unique before substring exactly and give its full replacement. For an image slot, describe the visible change and the features to preserve. Give the expected improvement, an observable failure condition and what must stay fixed. If no listed operation can address the cause under the constraints, return status blocked with a reason and empty edits.
+# Output
+Return one JSON object. Use the displayed field labels and cite the corresponding diagnosis evidence labels.
+{"status":"proposed","edits":[{"target":"Field 1","evidence":["Video prompt 1"],"before":"the boy hands her the letter","after":"the girl hands him the letter","change":"Restore the scripted handoff direction.","necessary_because":"The request reverses the giver and receiver."}],"test":{"fixed":"Keep both characters, the letter and the setting.","prediction":"The girl hands the boy the letter.","falsifier":"The boy still gives her the letter."}}

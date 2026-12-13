@@ -1,0 +1,1 @@
+Compare the blind observations against the criterion, including the transition. Return JSON with X and Y each an object with verdict (match/conflict/unclear), reason. best is X, Y or tie. ${context}

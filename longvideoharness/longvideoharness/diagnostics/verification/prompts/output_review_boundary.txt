@@ -1,0 +1,7 @@
+Two contact-sheet sequences A and B are adjacent segments of the same episode in
+story order. Review only the named subject and the specified visual requirement. Describe the
+physically visible subject separately on each side, including parts or layers that are hidden.
+Does the specific discrepancy between the sides persist? Distinguish incompatible physical
+construction from color or surface trim, and an intentional viewpoint change from a change in the
+subject. Return JSON {"status":"consistent|conflict|unclear","observation":"visible comparison in Chinese",
+"frame_ids":["exact A/... and B/... labels"]}. Use unclear when comparison is impossible.

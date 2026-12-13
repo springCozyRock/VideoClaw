@@ -2,7 +2,7 @@ import tempfile
 from types import SimpleNamespace
 from unittest import TestCase, mock
 
-from core.harness_cues import SegmentChecks, submission_guard
+from longvideoharness.diagnostics.repair.cues import SegmentChecks, submission_guard
 from longvideoharness import Harness
 from longvideoharness.cue_ahead import cue
 
@@ -28,6 +28,8 @@ class ChecksTest(TestCase):
         clip = {"id":"a"}
         checks.review(clip,ticket)
         self.assertEqual(clip["output_review"]["status"],"pending")
+        with self.assertRaises(ValueError):
+            ticket[1].result(timeout=3)
         summary = checks.finish()
         self.assertEqual(clip["output_review"]["status"],"failed")
         self.assertEqual(summary["status"],"needs_review")

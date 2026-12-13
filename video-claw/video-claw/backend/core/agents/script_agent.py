@@ -187,6 +187,11 @@ class ScriptWriterAgent(AgentInterface):
             episodes=count, script_text=numbered, catalog={},
         )
 
+    async def _finalize_visual_style(self, params, script):
+        if params.get("video_generation_mode") == "segment":
+            from core.project_visual_style import resolve_project_visual_style
+            script["visual_style"] = await asyncio.to_thread(resolve_project_visual_style, self, params, script)
+
     async def process(self, input_data: Any, intervention: Optional[Dict] = None) -> Dict:
         if intervention and "modified_script" in intervention:
             modified = intervention["modified_script"]
@@ -212,6 +217,7 @@ class ScriptWriterAgent(AgentInterface):
                 from core.entity_intake import msv_props
                 await asyncio.to_thread(msv_props, self, params, modified)
             modified["session_id"] = sid
+            await self._finalize_visual_style(params, modified)
             # 【优化】移除手动调用 self._save_result，依靠 Orchestrator 自动保存
             return {"payload": modified, "requires_intervention": False, "stage_completed": True}
 
@@ -444,6 +450,9 @@ class ScriptWriterAgent(AgentInterface):
                 episodes = [by_number[n] for n in sorted(by_number)]
             payload = dict(title=source_name, session_id=sid, episode_plan=saved["episode_plan"],
                            episodes=episodes, material_register=register, asset_planning_pending=True)
+            if intervention.get("episode_number") is not None and saved.get("visual_style"):
+                payload["visual_style"] = saved["visual_style"]
+            await self._finalize_visual_style(params, payload)
             self._save_result(payload, sid)
             return {"payload": payload, "requires_intervention": False, "stage_completed": True}
 
@@ -563,6 +572,7 @@ class ScriptWriterAgent(AgentInterface):
                                created_at=datetime.now(timezone.utc).isoformat(),asset_planning_pending=True,
                                episodes=acts,
                                meta=dict(generation_model=llm_model,generation_prompt=idea,original_text=full_script_text))
+                await self._finalize_visual_style(params, payload)
                 self._save_result(payload, sid)
                 return payload
 

@@ -4,13 +4,12 @@ Choose among {count} candidates for the specified use: {purpose}.
 
 <inputs>
 Brief: {brief}
-Reference purposes: {sources}
 Candidate reviews: {reviews}
-Film style: {style}
+{reference_context}
 </inputs>
 
 <instructions>
-Check only the actual deliverable: the specified views, subject, layout and look for an asset, or the necessary relationship in state, visible_state or each panel's visual_beat for a segment image. Distinguish misleading errors from timing and performance details a video can express. Judge what is visible. Report errors of identity or story that could mislead generation. For a character, rank candidates with the correct species, body plan and assigned look ahead of visually polished candidates that change the subject. Treat borrowed anatomy or equipment as an identity error. If every candidate has a defect that defeats its intended use, choose the closest, set usable to false and identify the defect in remaining_issues. Allow minor decorative differences. Compare linework, texture, materials, color and shadow. Separate lighting from style and restrict source photos to their assigned features.
+Check only the actual deliverable: the specified views, subject, layout and look for an asset, or the necessary relationship in state, visible_state or each panel's visual_beat for a segment image. Distinguish misleading errors from timing and performance details a video can express. Judge what is visible. Report errors of identity or story that could mislead generation. For a character, rank candidates with the correct species, body plan and assigned look ahead of visually polished candidates that change the subject. Treat borrowed anatomy or equipment as an identity error. If every candidate has a defect that defeats its intended use, choose the closest, set usable to false and identify the defect in remaining_issues. For setting candidates, treat unrequested captions, page borders and cast in an empty location as defects that defeat its use. Accept contextual lettering on physical objects. Allow minor decorative differences. Compare linework, texture, materials, color and shadow. Separate lighting from style and restrict source photos to their assigned features.
 </instructions>
 
 <output_format>

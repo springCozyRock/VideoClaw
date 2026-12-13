@@ -13,10 +13,7 @@ for arg in "$@"; do
     args+=("$arg")
     case "$arg" in --media-root|--replay|--manifest|--validation-spec|--production-session|--output) path_arg=true ;; esac
 done
-module=longvideoharness.diagnostics
-for arg in "${args[@]}"; do
-    case "$arg" in --issues) module=longvideoharness.diagnostics.issues ;; --trace|--audit|--validation-spec) module=longvideoharness.diagnostics.investigation ;; esac
-done
+module=longvideoharness.diagnostics.pipeline
 cd "$backend"
 export PYTHONPATH="$repo/longvideoharness:$backend${PYTHONPATH:+:$PYTHONPATH}"
 exec .venv/bin/python -m "$module" "${args[@]}"

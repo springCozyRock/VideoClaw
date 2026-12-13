@@ -2,6 +2,21 @@
 
 面向视频生成 Agent 的制作记忆。Python 3.10+，只依赖标准库。公共包只接收事件和证据。VideoClaw 适配器负责解释原生产物。
 
+## 代码导航
+
+| 要处理的问题 | 从哪里开始 |
+| --- | --- |
+| 制作事件、记忆与订阅 | `longvideoharness/event_log/`（`harness.py`、`transcript_store.py`、`evidence_retrieve.py`、`event_subscription.py`、`dream_cursor.py`） |
+| 镜头上下文与空间关系 | `scene_reference/adaptive_reference_policy.py`、`scene_reference/async_cue_queue.py`、`spatial_memory/segment_spatial_facts.py` |
+| 切点观察与缺参考图修复 | `cut_review/cut_observation.py`、`missing_reference/missing_reference_repair.py` |
+| 对接 VideoClaw 的原生产物 | `longvideoharness/adapters/` |
+| 诊断流程与各阶段提示词 | `longvideoharness/diagnostics/`，入口在 `diagnostics/pipeline.py`，各命令在 `diagnostics/commands/` |
+| 离线回放 | `offline_replay/videoclaw_session_replay.py`、`offline_replay/spatial_opening_replay.py` |
+
+表中路径相对于源码包 `longvideoharness/`。根目录同名模块（`harness.py`、`transcripts.py`、`memory.py`、`adaptive.py`、`learning.py`、`repair.py`、`replay.py` 等）只再导出这些实现，供现有导入路径使用。安装生成的 `build/` 和 `*.egg-info/` 属于构建产物。
+
+测试按职责放在 `tests/core/`（契约、修复、订阅与适配）、`tests/context/`（上下文和参考范围）、`tests/diagnostics/`（诊断与验证）。在本 README 所在目录运行 `python -m unittest discover -s tests`。
+
 ## 在 VideoClaw 中启用
 
 将本包安装进启动 VideoClaw backend 的解释器。在启动服务或批处理的同一环境设置环境变量，例如：

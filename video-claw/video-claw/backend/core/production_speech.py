@@ -1,6 +1,7 @@
 """Source-grounded dialogue shared by episode planning and video requests."""
 import json
 import re
+from math import ceil
 
 
 def narrative_text(source):
@@ -118,8 +119,32 @@ def clean_old_visual(content, spoken):
 
 
 def speech_seconds(words):
-    """Conservative feasibility estimate for ordinary speech, not a rendering rate."""
+    """Voiced time and phrase breaks, excluding the shot's entry and release."""
     cjk = r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]"
-    syllables = len(re.findall(cjk,words))
-    tokens = re.findall(r"[^\W_]+(?:['’][^\W_]+)*",re.sub(cjk," ",words))
-    return syllables / 5.5 + len(tokens) / 3
+    characters = len(re.findall(cjk, words))
+    tokens = re.findall(r"[^\W_]+(?:['’][^\W_]+)*", re.sub(cjk, " ", words))
+    if not (tokens or characters):
+        return 0.0
+    # Count internal breaks once, including repeated punctuation such as "..".
+    phrasing = words.strip().rstrip(".,!?;:，。！？；：、…—–’”'\"」』）) ")
+    breaks = re.findall(r"[,.!?;:，。！？；：、…—–]+", phrasing)
+    pause = sum(0.4 if re.search(r"[.!?。！？…]", mark) else 0.2 for mark in breaks)
+    return len(tokens) / 2.0 + characters / 4 + pause
+
+
+def speech_floor_ms(items):
+    """Reserve one lead-in and release per voiced shot and time for each handoff."""
+    elapsed = 0.0
+    previous = None
+    for item in items:
+        seconds = speech_seconds(item["text"])
+        if not seconds:
+            continue
+        if re.search(r"\bslow(?:ly)?\b|缓慢|慢速", item.get("direction") or "", re.I):
+            seconds *= 1.2
+        if previous is not None:
+            elapsed += 0.35 if previous != item["speaker"] else 0.2
+        previous = item["speaker"]
+        elapsed += seconds
+    # Plan in integer milliseconds so planning and shot allocation agree at boundaries.
+    return ceil(round(1000 * (elapsed + 1.6), 6)) if elapsed else 0

@@ -57,6 +57,10 @@ async def generate(args,key,folder):
     entry,canonical,request,intervention=verified_case(DEFAULT,key)
     sid="bench_"+hashlib.sha256(str(folder.resolve()).encode()).hexdigest()[:20]
     models=dict(video_model=args.model,video_generation_mode="segment",enable_concurrency=False)
+    if getattr(args, "production_check", False):
+        if os.environ.get("LONGVIDEOHARNESS_ROOT"):
+            raise ValueError("Run standalone production checks with LONGVIDEOHARNESS_ROOT unset")
+        models["production_gate"] = str(folder.resolve())
     start = folder / "inputs.json"
     saved = load(start) if start.exists() else None
     override = getattr(args, "llm_model", None)
@@ -315,6 +319,7 @@ def main():
     parser.add_argument("--out",type=Path,required=True)
     parser.add_argument("--llm-model", help="Override text LLM for a new run")
     parser.add_argument("--model",choices=MODELS,default="wan3.0-video")
+    parser.add_argument("--production-check", action="store_true", help="Check native artifacts before handoff; allow one quality retry per artifact")
     parser.add_argument("--monitor",action="store_true",help="Read serial job status and verify output presence every 15 minutes")
     parser.add_argument("--wait-for-worker",action="store_true",help="Wait until the current serial worker exits naturally before continuing unfinished cases")
     parser.add_argument("--case", action="append", default=[], help="Limit execution to the specified case keys (repeatable)")
@@ -322,6 +327,8 @@ def main():
     parser.add_argument("--supervise",action="store_true",help="Recover unattended serial jobs after transient failures")
     parser.add_argument("--case-workers",type=int,choices=(1,2,3),default=3,help="Maximum concurrent benchmark cases; each case renders segments serially")
     args=parser.parse_args()
+    if args.production_check and args.supervise:
+        parser.error("Use the same production-check command to resume this experiment")
     args.out=args.out.resolve()
     args.out.mkdir(parents=True,exist_ok=True)
     os.chdir(BACKEND)

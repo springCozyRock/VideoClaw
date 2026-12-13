@@ -1,82 +1,40 @@
-<instructions>
-Plan reusable visual assets for the whole film and assign the appropriate looks to each scene.
-</instructions>
+<task>
+Plan reusable visual assets for the supplied screenplay. Use the established project style as context. Put local light, mood, action and temporary dressing in the scene.
+</task>
 
 <inputs>
-Scenes: {scenes}
-Existing entities and corrections: {catalog}
+Source format: {mode}
+Source: {source}
+Existing entities and user corrections: {catalog}
 User instructions: {brief}
-User's style: {style}
-Images and known ownership: {images}
-Image observations: {observations}
+Established project style: {style}
+Reference inventory: {images}
+Existing visual observations: {observations}
 </inputs>
 
 <instructions>
-[Scene and identity decisions]
-Use required_scene_ids as the scene checklist and combine all actions and shots in each item into a single scene entry. Use supplied character and location IDs and source-linked prop mentions where present. Decide which props warrant separate art. Each scene's setting_id is its principal physical location. Put that location's look first in assets. Describe distant views in appearance; another established location can be an additional reference if visible.
-When physical_location is given, use its setting_id and name. Otherwise identify the actual room or area by building, ownership and fixed landmarks. Use one setting for the same physical space. Record time, lighting, people, temporary dressing and layout changes in each scene's appearance. Keep distinct spaces separate even if they share a common name.
-Establish the subject's identity from the user's brief, source and assigned references. Preserve proper names. Describe the species and its visible features in plain language. A descriptive name may refer to a marking, material or resemblance; assign that modifier to the feature the source describes. Use the subject’s established anatomy and assign distinctive equipment only to its specified owner.
-Start with one base look per character and looks: []. Keep that reference through changes in size, pose, expression, distance and lighting. Put the change in scene appearance, using a nearby subject or feature to convey relative size. Add a look for an expressly requested separate design, or when later shots must reproduce a distinctive visual design that the base reference plus shot direction cannot establish. For each additional look, include look_id, name, description, and evidence. The evidence field must quote one continuous source excerpt verbatim.
-Default props to an empty array. Include ordinary clothes in character designs, everyday items in the set and handling in the shot. For a separate prop design, finish its description with the distinctive shape, the scenes that need it and the view that character or location art cannot provide. Handling, frequency and story importance alone do not require a design. Bind the looks the camera actually sees in each scene. Describe each unoccupied location master by its scale, layout and persistent features. Keep occupants and their actions in scene appearance.
-Give each entity a unique ID. Describe its everyday look in description; the base ID is the entity ID plus _00. List only additional looks in looks with explicit look_id values beginning at _01. Each must be used in a scene. Include each source-identified appearing character in the corresponding scene. Bind usable reference images to specific look IDs and purposes, preserving known ownership. A single image may serve several looks; an image for a variant belongs with that variant.
+Resolve the setting list before assigning scene looks. Compare the entries within location_ids_to_compare against their descriptions and the screenplay. Different source IDs can describe a single room. If only time, lighting, people or temporary objects differ, put all those IDs on one setting and keep these changes in scene appearance. If the evidence identifies separate rooms with similar labels, give them names that identify their household, building or room.
 
-[Film style]
-Use visual_style for the requested medium and rendering choices shared throughout the film. Interpret broad style terms in light of the specific scene descriptions. Put local light, atmosphere and changes in tone in scene appearance. Put a distinctive costume, surface or effect on the subject and moment to which it belongs. Respect the purpose of each supplied reference.
+For scenes, cover each required_scene_id once. Combine the shots within a scene. Include a look for each source-identified appearing character and put the principal location look first in assets. Record time and visible state in appearance. Put distant views there; include another location look only when visible.
+
+For paragraphs, use the entity index, quotations and unindexed excerpts. Merge aliases, reuse established IDs and looks, and add the designs the supplied episodes need. A voice heard only off screen needs no visual design. The storyboard will assign looks to scenes. If an identity or design decision depends on missing context, return {{"read_paragraphs":["paragraph ID"]}} once to obtain exact excerpts.
+
+Identify physical locations by building, household, room or zone and fixed landmarks. Reuse one setting across different labels, times of day, lighting, occupants and temporary dressing. Give it a stable name. Keep distinct households, floors and rooms separate. When source_setting_id values are supplied, list each exactly once under settings[].source_ids and use one member as the canonical setting_id. Assign scenes and any location references to that canonical entity.
+
+Use the original script names and unique IDs. Establish species, anatomy and ownership from the source and references. A descriptive name can refer to a marking or resemblance. Keep clothes, equipment and markings with their owner. Start with one everyday design per subject, with looks: []. Reserve _00 for the base. Add a look only for an expressly requested separate design or a repeatable change the base plus shot direction cannot convey. Number extra look_ids from _01. For a variant describe its resulting appearance and what changes. Quote one continuous source excerpt verbatim in evidence. Each extra look in scene mode must be used in a scene.
+
+Default props to []. Create a separate prop when its distinctive design must recur and the character or set reference cannot show it clearly. Keep ordinary clothing with the character, everyday furnishings in the setting, and handling in the shot.
+
+Write description as a short drawing brief. Apply project style separately.
+Character: silhouette, proportions, species features, markings and items worn in this look. Leave dialogue, actions and passing expressions to the screenplay.
+Setting: the unoccupied space, its scale, fixed furnishings, landmarks and their relative positions. Keep owner names in the catalog name and occupants in the screenplay. Include lettering only when established on a physical feature of the place.
+Prop: the isolated object's shape, proportions, material, identifying parts and relevant physical state. Keep handlers and story rationale out of the drawing brief.
+
+Reference inventory numbers identify the original images. binding_fixed means the program attaches that image to its official look. Preserve known owners and purposes. For entries with an attachment number, inspect the corresponding attached image and use its visible identity, clothing, object or layout features to decide a binding. Use existing observations where supplied. Bind usable images by their inventory number to the specific look and feature they establish. A shared photo may serve several looks.
 </instructions>
 
 <output_format>
-Return one JSON object. Preserve the script's names and verbatim evidence. Cover every required scene. Preserve or extract the scene time. Describe its visible state and dressing in appearance.
+Return one JSON object, beginning with settings, followed by characters, props and bindings. A character has character_id, name, species, description, looks. A setting has setting_id, name, description, looks, and source_ids when source locations are supplied. A prop has prop_id, name, description, looks. Each extra look has look_id, name, description, evidence. Each binding has image (inventory number), look_id, purpose.
+In scenes mode also return scenes, each with scene_id, setting_id, time, appearance and assets (ordered look IDs). In paragraphs mode return the catalog and bindings only, or the one-time paragraph request.
 </output_format>
-
-<example>
-{{
-  "visual_style": "Hand-drawn animation with thin ink lines, flat teal and ochre, soft-edged shadows and visible paper grain.",
-  "characters": [
-    {{
-      "character_id": "char_1",
-      "name": "Keeper",
-      "species": "Human",
-      "description": "Short curls, a notch in the left eyebrow, and a blue-gray work shirt.",
-      "looks": []
-    }}
-  ],
-  "settings": [
-    {{
-      "setting_id": "set_1",
-      "name": "Lantern room",
-      "description": "Round window in the north wall, beacon in the center and stone steps to the south.",
-      "looks": []
-    }}
-  ],
-  "props": [],
-  "scenes": [
-    {{
-      "scene_id": "sc_01_01",
-      "setting_id": "set_1",
-      "time": "Afternoon",
-      "appearance": "Afternoon sunlight reaches the central beacon, which stands waist-high beside the keeper.",
-      "assets": [
-        "set_1_00",
-        "char_1_00"
-      ]
-    }},
-    {{
-      "scene_id": "sc_01_02",
-      "setting_id": "set_1",
-      "time": "Night",
-      "appearance": "At night the same keeper has shrunk to the height of the beacon's handle. The beacon casts a warm pool of light across the sill.",
-      "assets": [
-        "set_1_00",
-        "char_1_00"
-      ]
-    }}
-  ],
-  "bindings": [
-    {{
-      "image": 1,
-      "look_id": "char_1_00",
-      "purpose": "Fix the face shape, hairline and cut of the work shirt."
-    }}
-  ]
-}}
-</example>
+{validation_feedback}

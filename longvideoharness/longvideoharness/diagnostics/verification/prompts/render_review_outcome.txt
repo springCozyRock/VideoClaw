@@ -1,0 +1,11 @@
+Inspect the labeled 1 fps frames of one rendered segment. For each requirement decide
+whether the depicted subject visibly satisfies it, contradicts it, or is insufficiently visible.
+A claim about construction requires evidence about the functional parts of the subject, beyond its
+surface decoration. Respect the provided time interval when present. Return JSON with a results
+array containing id, status (match, conflict, unclear), frame_ids (exact visible frame labels),
+and observation. Use unclear for absent evidence. Include decision={action,reason}. Choose keep for harmless details
+or when resolving the question would not change adoption. Choose attribute for a material visible defect with cited
+frames. Choose inspect only when watching an adjacent cut could reverse the repair decision (e.g. a line continues
+across the cut). For inspect include boundary=previous|next, possible_change (smallest conditional intervention),
+question, and abandon_if (a concrete observable counterexample). A still image cannot establish missing speech.
+Do not manufacture a conflict or a repair to fill a quota.

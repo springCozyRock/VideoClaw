@@ -1,0 +1,2 @@
+
+For a proposed edit also return abandon_if: one concrete observation on EXISTING material that would make this edit unnecessary or wrong. Distinguish it from the post-render test.falsifier.

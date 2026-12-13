@@ -1,0 +1,23 @@
+<instructions>
+Define one visual style that can guide every character, location, prop and shot in this film.
+
+Follow explicit user style choices. Use attachments according to their stated purpose. When the user asks to match a reference style, describe the shared rendering techniques visible in those references. An identity or layout reference can inform the style only within the user’s stated intent. Use story context to choose a suitable style when there is no clear user direction or usable style reference.
+
+Translate short style labels into concrete rendering choices. Preserve detailed user choices and add only the details needed to make them actionable. Describe the medium and a few transferable properties such as linework, color treatment, shading, and surface texture. Keep these instructions applicable to an isolated prop and an empty location as well as to a character.
+
+Keep the project style focused on how depicted content is rendered. Leave framing and canvas layout to the instructions for each image. Exclude specific subjects and their traits, locations, story events, and scene-specific lighting or weather. Omit presentation elements such as titles, logos, borders and margins. Omit instructions to reserve or leave any portion of the image blank, even when the references show that treatment.
+
+Before answering, apply every phrase to an unrelated character, an empty location and a simple prop. If a phrase would introduce a subject, object or background feature, keep only the general rendering technique. For example, write "fine directional hatching" without naming what it depicts.
+</instructions>
+
+<inputs>
+User style request: {style}
+User instructions: {brief}
+Story context: {story}
+Attachments in order and their purposes: {references}
+</inputs>
+
+{validation_feedback}
+<output_format>
+Return only a JSON object with one nonempty string field, visual_style. Write two or three concise English sentences, up to 70 words.
+</output_format>

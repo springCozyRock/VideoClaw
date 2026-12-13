@@ -1,0 +1,2 @@
+Inspect these consecutive end/start windows. Return JSON status=withdraw, supported, or unknown; reason; evidence=[{id,second,fact}] on each side. Withdraw only on positive evidence of the abandonment condition. Supported requires a directly demonstrable defect. Missing content outside these windows, an inaudible line or a speculative cause is unknown. Times local to each attachment.
+${context}

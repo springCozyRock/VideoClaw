@@ -65,8 +65,15 @@ class VideoEditorAgent(AgentInterface):
             records = {}
             episodes_map = {}  # { episode_index: [clip_paths] }
             
+            memory = None
+            if clips_list and any(c.get("best3_video") or c.get("film_review") for c in clips_list):
+                from core.harness_hooks import adapter_for, adaptive_enabled
+                memory = adapter_for(input_data) if adaptive_enabled(input_data) else None
             if clips_list:
                 ordered = sorted(clips_list,key=lambda c:(int(c.get("episode") or 1),int(c.get("index") or 0)))
+                if memory:
+                    from longvideoharness.diagnostics.repair.film import dispatch_films
+                    dispatch_films(memory, ordered, input_data, regenerate_episodes)
                 for clip in ordered:
                     path = clip.get("selected")
                     if not path or not os.path.exists(path):
@@ -93,9 +100,13 @@ class VideoEditorAgent(AgentInterface):
                     if regenerate_episodes and int(ep_idx) not in regenerate_episodes:
                         continue
                     
+                    generation = clip.get("records",{}).get(path)
+                    if memory:
+                        from longvideoharness.diagnostics.repair.video_choices import assembly_choice
+                        path,generation=assembly_choice(memory.store,clip)
                     episodes_map.setdefault(int(ep_idx), []).append(path)
                     records.setdefault(int(ep_idx), []).append(dict(segment_id=clip.get("id"),path=path,
-                        scene_id=clip.get("scene_id"), generation=clip.get("records",{}).get(path)))
+                        scene_id=clip.get("scene_id"), generation=generation))
             else:
                 # 兼容旧逻辑
                 def sort_key(k: str) -> tuple:

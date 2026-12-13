@@ -2,9 +2,9 @@
 import json
 
 from ..cue_ahead import cue, consume
-from ..diagnostics.native import frames, item, contact_sheet
-from ..diagnostics.provider import judge
-from ..diagnostics.protocol import MODEL
+from longvideoharness.diagnostics.detection.native import frames, item, contact_sheet
+from longvideoharness.diagnostics.diagnosis.provider import judge
+from longvideoharness.diagnostics.detection.protocol import MODEL
 from ..spatial import NEEDS, record_segment
 
 VERSION = "opening-v2"
@@ -81,7 +81,7 @@ def observe(store, seg, selection, call=judge):
     return consume(store,observation_ticket(store,seg,selection,call),seg["segment_id"])["seq"]
 
 
-def opening(store, seg, prompt, call=judge, catalog=None):
+def opening(store, seg, prompt, call=judge, catalog=None, *, ready_only=False):
     query=store.retrieve(task="segment_opening",scene=seg["scene_id"],entities=participants(seg,catalog)[0],
                          position=[seg["episode_number"],seg["segment_number"]],need=NEEDS,budget=16000)
     choices={}
@@ -100,7 +100,13 @@ def opening(store, seg, prompt, call=judge, catalog=None):
         return dict(use=list(dict.fromkeys(used)))
     refs=list(dict.fromkeys(row["observed"]["representation"] for row in choices.values()))
     signature=[VERSION,MODEL,seg["segment_id"],prompt,packet,refs]
-    decision=consume(store,cue(store,"spatial-opening",signature,run),seg["segment_id"])
+    ticket=cue(store,"spatial-opening",signature,run)
+    if ready_only:
+        from ..cue_ahead import ready_value
+        decision=ready_value(store,ticket,seg["segment_id"])
+        if not decision: return [],[]
+    else:
+        decision=consume(store,ticket,seg["segment_id"])
     constraints=list(dict.fromkeys(choices[key]["observed"]["text"] for key in decision["use"]))
     seq=store.record("opening_context",seg["segment_id"],dict(constraints=constraints,
                  decision=decision,as_of=query["as_of"]),inputs=refs)

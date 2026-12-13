@@ -19,7 +19,7 @@ class IntakeTests(TestCase):
         first, second = episode(1,"hangar"), episode(2,"park")
         data = dict(llm_model="offline",vlm_model="offline")
         def respond(agent,data,category,template,**values):
-            evidence, = values["evidence"]["entities"]
+            evidence, = values["source"]["entities"]
             place = evidence["name"]
             if place == "park":
                 self.assertEqual(values["catalog"]["settings"][0]["setting_id"], "hangar")

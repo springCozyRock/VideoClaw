@@ -14,13 +14,16 @@ Model capabilities: {capabilities}
 3. Each segment belongs to one scene. Cover every unit once in order by (scene_id, unit_id); numbering restarts for each scene. Group consecutive units in that scene into one generation whenever their natural timing fits the model limit and the references can support them together. Use cuts within the segment for changes of framing, entrance, speaker, narration or reaction. Split at a scene boundary, a required production boundary, a duration limit or an incompatible visual setup. Before returning, merge adjacent groups that still fit these criteria; preserve delivery time and any explicitly timed shots.
 4. A supplied spoken_line is already locked. For speech embedded in prose, list unit_id, speaker and text in delivery order. quote_options gives numbered source quotes starting at 1. Select the original quote_index for each spoken quotation, one entry per utterance. For unquoted spoken text, copy one contiguous passage exactly with its language, punctuation and repetitions. Keep signs, metaphors and silent prose visual.
 5. Use kind dialogue for audible in-scene speech, thought for internal voice and narration for off-screen narration. Give the speaker's identity; retain explicit voice assignments, including empty narration. In first-person prose, preserve the original sentence conveying relationships, motives or discoveries that action alone would lose. Do not turn indirect speech into new dialogue.
-6. Budget pauses, replies and recitation. Use about three English words or five to six Chinese characters per second as a baseline. With no overall target, adjust segment lengths or boundaries. If a unit contains several narrative sentences, choose a complete narratively essential sentence that can be spoken in the shot, retaining all explicitly required speech.
+6. Budget every planned utterance through its final word. For a locked line, reserve at least speech_floor_s when supplied. For embedded speech allow about 2 English words or 4 Chinese characters per second plus phrasing, speaker changes and room at both ends. Place cuts between complete utterances where possible. Give long lines more time or regroup shots within model limits. Keep all planned words, including repetitions and sentence endings, when redistributing time.
 7. Keep each selected quotation separate. Use its own original index, even when the same speaker speaks twice. Do not replace consecutive utterances with a translation or a concatenation.
 8. On validation_error, return a complete corrected plan. Use an empty string for timing_conflict when timing is feasible.
 </instructions>
 
 <output_format>
-Return only JSON. Example:
+Return only JSON. Each embedded_speech item must identify its exact source words in one of two ways.
+For a numbered quotation, include the positive integer quote_index from that unit.
+For unquoted narration, thought, or dialogue, include a nonempty text field copied verbatim from the narrative in that unit and omit quote_index. A null index without text cannot identify any words. A unit with no intended speech uses an empty list.
+In the example, the unquoted sentence in U001 is “I remember the crossing.” Use the actual source words for your input.
 </output_format>
 
 <example>
@@ -34,6 +37,7 @@ Return only JSON. Example:
       "unit_ids": ["U001", "U002"],
       "target_duration_s": 7,
       "embedded_speech": [
+        {{"unit_id": "U001", "kind": "narration", "speaker": "Navigator", "text": "I remember the crossing."}},
         {{"unit_id": "U002", "kind": "dialogue", "speaker": "Navigator", "quote_index": 1}}
       ]
     }},

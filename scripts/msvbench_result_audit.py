@@ -81,6 +81,9 @@ def audit_result(native_result, log, script=None, transport_errors=(), exception
             return any(missing_all_details(x) for x in value)
         return False
     state = native_result.get("story_alignment", {}).get("state_shift_persistence", {})
+    if state.get("success") is False:
+        fatal.append({"path": ["story_alignment", "state_shift_persistence", "success"],
+                      "message": "Native state persistence evaluation failed"})
     if state.get("detailed_results", {}).get("total_changes") == 0:
         has_summary_score = False
     if missing_all_details(native_result):

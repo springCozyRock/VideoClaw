@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -15,7 +16,7 @@ from core.agents.script_agent import ScriptWriterAgent
 from core.agents.storyboard_agent import StoryboardAgent
 from core.agents.video_agent import VideoDirectorAgent
 from core.production import MODES, bind_scenes, catalog
-from core.production_media import make_image, video_request
+from core.production_media import make_image, review_json, video_request
 from models.image_client import ImageClient
 from models.video_client import VideoClient
 from models.vlm_client import VLM
@@ -52,7 +53,16 @@ class PipelineTest(TestCase):
     def test_four_modes_with_adaptive_spatial_harness(self):
         from longvideoharness.adapters import spatial_videoclaw
         root = str(Path("memory").resolve())
+        from longvideoharness.diagnostics.detection.references import schedule
+        pending_checks = []
+        def queue(*args,**kwargs):
+            pending_checks.extend(schedule(*args,**kwargs))
         def judge(prompt, images):
+            if "# Evaluation Dimensions & Attribution Tags\n" in prompt:
+                checks = prompt.split("# Evaluation Dimensions & Attribution Tags\n", 1)[1].split("\n# Detection Rules", 1)[0]
+                names = [line[3:] for line in checks.splitlines() if line.startswith("## ")]
+                return {"results":[dict(dimension=name,status="not_detected",reason="fixture",findings=[]) for name in names]}
+
             if '"edits"' in prompt:
                 return {"edits":[]}
             if '"facts"' in prompt:
@@ -61,19 +71,33 @@ class PipelineTest(TestCase):
                 return {"use":[]}
             return {"unit":None,"quote":None,"visible_units":[]}
         original = spatial_videoclaw.observation_ticket
+        jobs=[]
         def observe(*args, **kwargs):
-            return original(*args,call=judge,**kwargs)
+            ticket=original(*args,call=judge,**kwargs)
+            jobs.append(ticket)
+            return ticket
         with mock.patch.dict(os.environ,{"LONGVIDEOHARNESS_ROOT":root,"LONGVIDEOHARNESS_POLICY":"adaptive",
                                          "LONGVIDEOHARNESS_SPATIAL":"1"}), mock.patch(
-                "longvideoharness.diagnostics.provider.judge",side_effect=judge), mock.patch(
-                "core.harness_cues.judge",side_effect=judge), mock.patch.object(
+                "longvideoharness.diagnostics.detection.references.schedule",side_effect=queue), mock.patch(
+                "longvideoharness.diagnostics.diagnosis.provider.judge",side_effect=judge), mock.patch(
+                "longvideoharness.diagnostics.repair.cues.judge",side_effect=judge), mock.patch.object(
                 spatial_videoclaw,"observation_ticket",side_effect=observe), mock.patch(
                 "config.project_dashscope_key",return_value="offline"):
             self.run_modes(False)
+            # The stage may return before the workers. Wait only on the test side.
+            from longvideoharness import Harness
+            from longvideoharness.cue_ahead import cue
+            for job in jobs: job[1].result(timeout=5)
+            for check in pending_checks: check.result(timeout=10)
+            store=Harness(Path(root)/self.data["session_id"])
+            with store.connect() as db:
+                groups={r[0] for r in db.execute("SELECT json_extract(data,'$.group') FROM events WHERE kind='diagnostic_scan'")}
+            self.assertTrue({"REF_ASSET","REF_USE"} <= groups)
+            cue(store,"spatial-export",[j[0] for j in jobs],lambda _:self.fail("missing export"))[1].result(timeout=5)
         video = self.data["_session_artifacts"]["video_generation"]
-        self.assertEqual(video["harness_checks"]["status"],"complete")
+        self.assertIn(video["harness_checks"]["status"],("complete","pending"))
         self.assertEqual(video["harness_checks"]["observations"],4)
-        self.assertTrue(all(c["spatial_observation"]["status"]=="complete" for c in video["clips"]))
+        self.assertTrue(all(c["spatial_observation"]["status"] in ("complete","pending") for c in video["clips"]))
         views = Path(root)/self.data["session_id"]/"spatial_views"
         self.assertTrue((views/"current"/"profile.md").is_file())
         self.assertEqual(len([p for p in views.iterdir() if p.is_dir() and not p.is_symlink()]),1)
@@ -161,6 +185,48 @@ class PipelineTest(TestCase):
             self.assertEqual(row["selection_review"]["remaining_issues"], ["seal"])
 
 
+    def test_asset_spec_controls_ranking_budget_and_downstream_approval(self):
+        from core.production_media import approved_asset_versions
+        from prompts.loader import load_prompt
+        row = dict(id="bedroom", name="catalog title", user_visual_prompt="An empty loft with a skylight.")
+        request = (CharacterDesignerAgent(), self.data, ImageClient(), row, "setting", "production_base",
+                   "eval_asset", "Old description", [])
+        def judge(prompt, images, data):
+            self.assertIn(row["user_visual_prompt"], prompt)
+            self.assertNotIn("Old description", prompt)
+            if "Choose among" in prompt:
+                self.assertEqual(len(images), 3)
+                return dict(candidate=2, usable=True)
+            return dict(is_acceptable=False, blocking=True, issues=["Caption at the top"], suggested_fix="Clear the caption")
+        with mock.patch.object(ImageClient, "generate_image", side_effect=self.image) as draw:
+            with mock.patch("core.production_media.review_json",side_effect=judge):
+                make_image(*request)
+                make_image(*request)
+            self.assertEqual(draw.call_count, 3)
+            self.assertFalse(row["selected"])
+            self.assertEqual(row["recommended_candidate"],row["versions"][1])
+            self.assertFalse(row["selection_review"]["usable"])
+            self.assertEqual(approved_asset_versions(row), [])
+            old_signature = row["signature"]
+            updated = load_prompt("setting","production_base") + "\nRender edge to edge."
+            with mock.patch("prompts.loader.load_prompt",return_value=updated), mock.patch(
+                    "core.production_media.review_json", return_value=dict(is_acceptable=True)):
+                make_image(*request)
+                make_image(*request)
+            self.assertNotEqual(row["signature"],old_signature)
+            self.assertEqual(draw.call_count, 4)
+            self.assertEqual(approved_asset_versions(row), [row["versions"][3]])
+            self.assertNotIn("recommended_candidate",row)
+
+    def test_candidate_review_error_keeps_asset_pending(self):
+        row = dict(id="prop", name="Compass")
+        with mock.patch.object(ImageClient, "generate_image", side_effect=self.image), mock.patch(
+                "core.production_media.review_json", side_effect=RuntimeError("offline")):
+            make_image(CharacterDesignerAgent(), self.data, ImageClient(), row, "prop", "prop", "eval_asset", "Compass", [])
+        self.assertEqual(row["selection_reason"], "review_error")
+        self.assertFalse(row["selected"])
+        self.assertEqual(len(row["versions"]), 1)
+
     def test_prohibited_candidates_never_selected_at_budget(self):
         self.data.update(non_graphic=True,image_budget_fallback="best_available")
         with mock.patch.object(ImageClient,"generate_image",side_effect=self.image) as draw, mock.patch.object(
@@ -173,29 +239,76 @@ class PipelineTest(TestCase):
             self.assertEqual(draw.call_count,3)
             self.assertEqual(row["selection_reason"],"no_eligible_candidate")
 
-    def test_imported_script_defers_visual_style_and_keeps_source(self):
+    def test_imported_script_resolves_visual_style_and_keeps_source(self):
         script = dict(title="测试", asset_catalog={"existing": {}},
                       episodes=[dict(episode_number=1,content="海边的早晨",scenes=[dict(location="海边")])])
-        with mock.patch("core.production.ask") as ask:
+        style = "Soft pencil contours and lightly layered washes."
+        with mock.patch("core.production.ask", return_value=dict(visual_style=style)) as ask:
             result = self.stage("script_generation", ScriptWriterAgent(), dict(modified_script=script))
-            ask.assert_not_called()
-            self.assertEqual(result["asset_catalog"], {"existing": {}})
-            self.assertTrue(result["asset_planning_pending"])
+        self.assertEqual(ask.call_args.args[2:4], ("script", "project_visual_style"))
+        self.assertEqual(ask.call_args.kwargs["style"], "")
+        self.assertIn("海边的早晨", ask.call_args.kwargs["story"]["screenplay_excerpt"])
+        self.assertEqual(result["asset_catalog"], {"existing": {}})
+        self.assertEqual(result["visual_style"], style)
+        self.assertTrue(result["asset_planning_pending"])
 
-    def test_user_image_binding_and_targeted_style_budget(self):
+    def test_msv_style_is_resolved_once_and_official_image_reaches_its_character(self):
+        from core.benchmark_inputs import import_msv
+        source = self.image(save_dir=".")[0]
+        script = dict(characters=[dict(character_id="char_1", name="Rabbit", description="Long ears.")],
+                      settings=[dict(setting_id="set_1", name="Bedroom", description="A low bed.")],
+                      episodes=[dict(content="第1集-第1场 卧室\n人物：小兔")])
+        reference = dict(character_id="char_1", path=source, sha256=hashlib.sha256(Path(source).read_bytes()).hexdigest())
+        imported = import_msv(script, dict(references=[reference], original_script=dict(script=[dict(environment=1, clips=[])])))
+        self.data["style"] = "Follow the official references."
+        style = "Loose ink contours and translucent watercolor washes."
+
+        def plan(agent, data, category, template, **values):
+            self.assertEqual(template, "asset_plan")
+            self.assertEqual(values["style"], style)
+            self.assertTrue(values["images"][0]["binding_fixed"])
+            self.assertEqual(values["observations"], [])
+            scene, = values["source"]["items"]
+            return dict(characters=script["characters"], settings=[dict(script["settings"][0], source_ids=["set_1"])], props=[],
+                        bindings=[dict(image=1, look_id="set_1_00", purpose="Wrong model assignment")],
+                        scenes=[dict(scene_id=scene["scene_id"], setting_id="set_1",
+                                     assets=["set_1_00", "char_1_00"], time="Night", appearance="Soft light")])
+
+        with mock.patch("core.project_visual_style.review_json", return_value=dict(visual_style=style)) as extract, mock.patch(
+                "core.production.ask", side_effect=plan), mock.patch("core.production_media.review_json", wraps=review_json) as reviews, mock.patch.object(
+                VLM, "query", return_value='{"is_acceptable":true,"issues":[]}'), mock.patch.object(
+                ImageClient, "generate_image", side_effect=self.image) as draw:
+            stage_one = self.stage("script_generation", ScriptWriterAgent(), dict(modified_script=imported))
+            stage_two = self.stage("character_design", CharacterDesignerAgent())
+        extract.assert_called_once()
+        self.assertEqual(extract.call_args.args[1], [source])
+        self.assertFalse(any("Reference inventory:" in call.args[0] for call in reviews.call_args_list))
+        self.assertEqual(stage_one["visual_style"], style)
+        self.assertEqual(stage_two["asset_plan"]["visual_style"], style)
+        character, setting = (call.kwargs for call in draw.call_args_list)
+        self.assertEqual(character["image_paths"], [source])
+        self.assertIsNone(setting["image_paths"])
+        self.assertIn(style, character["prompt"])
+        self.assertIn(style, setting["prompt"])
+
+    def test_existing_image_binding_and_targeted_style_budget(self):
         from core.production_media import assets
         source = self.image(save_dir=".")[0]
         meta = dict(characters=[dict(name="母亲", description="灰发")],
                     settings=[dict(name="书房", description="木桌")], visual_style="钢笔线稿")
         meta["asset_catalog"] = catalog(meta)
+        meta["asset_catalog"]["setting_001_00"]["source_refs"] = [
+            dict(path=source, sha256=hashlib.sha256(Path(source).read_bytes()).hexdigest(), purpose="书房布局")
+        ]
         self.data["_session_artifacts"]["script_generation"] = meta
         self.data["_session_meta"] = dict(reference_files=[source])
+        grids = []
         def inspect(prompt, image_paths, **kwargs):
-            if "Match uploaded images" in prompt:
-                return json.dumps({"bindings":[dict(image=1, entity_id="character_001", purpose="灰发"),
-                                               dict(image=1, entity_id="setting_001", purpose="书房布局")]})
             if "Numbered thumbnails" in prompt:
+                entries = json.loads(prompt.split("current version): ",1)[1].splitlines()[0])
+                grids.append([entry["id"] for entry in entries])
                 return json.dumps({"issues":[dict(id="setting_001_00", best=2, fix="阴影过于写实")]})
+            self.assertIn('The final attached image is the candidate', prompt)
             return '{"is_acceptable":true}'
         with mock.patch.object(VLM, "query", side_effect=inspect), mock.patch.object(
                 ImageClient, "generate_image", side_effect=self.image) as draw:
@@ -203,6 +316,8 @@ class PipelineTest(TestCase):
                 result = assets(CharacterDesignerAgent(), self.data, ImageClient(), {})
                 self.assertTrue(result["stage_completed"])
                 self.assertEqual(draw.call_count, 4)
+                self.assertEqual(grids[0], ["character_001_00", "setting_001_00"])
+                self.assertIn(["character_001_00", "setting_001_00", "setting_001_00"], grids)
                 location = result["payload"]["settings"][0]
                 self.assertEqual(location["selected"], location["versions"][0])
                 self.assertEqual(location["style_fix"], "阴影过于写实")
@@ -254,6 +369,9 @@ class PipelineTest(TestCase):
         def extract(agent, data, category, template, **v):
             if template == "production_meta":
                 return dict(title="书房", genre=["日常"], mood="宁静", logline="阿明打开窗。")
+            if template == "project_visual_style":
+                self.assertEqual(v["style"], "温暖的木刻")
+                return dict(visual_style="Warm woodcut with crisp carved contours.")
             self.assertEqual(template, "production_acts")
             return [dict(episode_number=1, act_title="书房", start_line=1, end_line=4,
                          scenes=[dict(start_line=1,end_line=4,location="书房",time="日",space="内")])]
@@ -261,7 +379,8 @@ class PipelineTest(TestCase):
         with mock.patch.object(agent, "_cancellable_query", return_value=text), mock.patch.object(agent, "_save_result"), mock.patch(
                 "core.production.ask", side_effect=extract) as calls:
             result = self.stage("script_generation", agent)
-        self.assertEqual(calls.call_count, 2)
+        self.assertEqual(calls.call_count, 3)
+        self.assertEqual(result["visual_style"], "Warm woodcut with crisp carved contours.")
         self.assertTrue(result["asset_planning_pending"])
         self.assertNotIn("asset_catalog", result)
 
@@ -274,17 +393,17 @@ class PipelineTest(TestCase):
         ep, = adapt_story(source, plan_story(source, 1, {}, lambda *a,**k: [dict(end=3,title="Wing",summary="Repair")]),
                           {}, adapt, lambda *_: None)
         a,b = [row["paragraph_id"] for row in ep["paragraphs"]]
-        script = dict(episodes=[ep],asset_planning_pending=True)
+        script = dict(episodes=[ep],asset_planning_pending=True,visual_style="ink")
         self.stage("script_generation", ScriptWriterAgent(), dict(modified_script=script))
         def ask(agent, data, category, template, **values):
-            if template == "story_assets":
-                self.assertEqual(values["evidence"]["entities"][-1]["paragraphs"],[b])
-                if "requested_excerpts" not in values["evidence"]:
+            if template == "asset_plan":
+                self.assertEqual(values["source"]["entities"][-1]["paragraphs"],[b])
+                if "requested_excerpts" not in values["source"]:
                     return {"read_paragraphs":[b]}
-                self.assertEqual(set(values["evidence"]["requested_excerpts"]),{b})
+                self.assertEqual(set(values["source"]["requested_excerpts"]),{b})
                 self.assertNotIn("screenplay",values)
                 self.assertNotIn("scenes", values)
-                return dict(visual_style="ink",characters=[],props=[],bindings=[],
+                return dict(characters=[],props=[],bindings=[],
                             settings=[dict(setting_id=k,name=k,description=k) for k in ("plane","garden")])
             if template == "story_scenes":
                 return [dict(end=2,setting_id="plane", assets=["plane_00"]), dict(end=3,setting_id="garden", assets=["garden_00"])]
@@ -326,12 +445,12 @@ class PipelineTest(TestCase):
         script = dict(episodes=[dict(scenes=[scene])])
         answer = dict(visual_style="ink", bindings=[], props=[],
                       characters=[dict(character_id="char_1", name="Rabbit", description="Brown fur")],
-                      settings=[dict(setting_id="set_1", name="Bedroom", description="Bedside lamp")],
+                      settings=[dict(setting_id="set_1", source_ids=["set_1"], name="Bedroom", description="Bedside lamp")],
                       scenes=[dict(scene_id="sc_01_01", setting_id="set_1", assets=["set_1","char_1"],
                                    time="Night", appearance="Dim light")])
         with mock.patch("core.production.ask", return_value=answer) as ask:
             plan = plan_assets(CharacterDesignerAgent(), self.data, script, Path(self.tmp.name))
-        row, = ask.call_args.kwargs["scenes"]["items"]
+        row, = ask.call_args.kwargs["source"]["items"]
         self.assertEqual(row["content"], 'Rabbit reads "Camera: ready". Setting: A bedside lamp.')
         self.assertEqual(row["cast_ids"], ["char_1"])
         self.assertEqual(planned_script(script,plan)["episodes"][0]["scenes"][0]["content"], line)
@@ -361,8 +480,18 @@ class PipelineTest(TestCase):
                                  dict(setting_id="set_3",source_ids=["set_3"],name="王子卧室",description="方窗。",looks=[])],
                        scenes=[dict(scene_id=s["scene_id"],setting_id=place,assets=[place+"_00"],time=t,appearance=t)
                                for s,place,t in zip(scenes,["set_1","set_1","set_3"],["夜","日","日"])])
-        with mock.patch("core.production.ask",side_effect=[dict(locations=planned["settings"]), planned]):
+        with mock.patch("core.production.ask",return_value=planned) as ask:
             plan=plan_assets(CharacterDesignerAgent(), self.data, imported, Path(self.tmp.name))
+        ask.assert_called_once()
+        self.assertEqual(ask.call_args.args[3], "asset_plan")
+        duplicate = deepcopy(planned)
+        duplicate["settings"] = [dict(setting_id=sid,source_ids=[sid],name=name,description=name)
+                                 for sid,name in (("set_1","Palace bedchamber (night)"),
+                                                  ("set_2","Palace bedchamber (day)"),("set_3","Prince's room"))]
+        with tempfile.TemporaryDirectory() as cache, mock.patch("core.production.ask",side_effect=[duplicate, planned]) as retry:
+            plan_assets(CharacterDesignerAgent(), self.data, imported, Path(cache))
+        self.assertEqual([call.args[3] for call in retry.call_args_list], ["asset_plan", "asset_plan"])
+        self.assertIn("same place name", retry.call_args.kwargs["validation_feedback"])
         resolved=planned_script(imported,plan)["episodes"][0]["scenes"]
         self.assertEqual([s["assets"] for s in resolved], [["set_1_00"],["set_1_00"],["set_3_00"]])
         self.assertEqual([s["time"] for s in resolved], ["夜","日","日"])
@@ -377,7 +506,7 @@ class PipelineTest(TestCase):
                                  appearance="透窗看见站台。", time="日")])
         with mock.patch("core.production.ask", return_value=plan) as ask:
             out = plan_assets(CharacterDesignerAgent(), self.data, story, Path(self.tmp.name))
-        self.assertEqual(ask.call_args.kwargs["scenes"]["required_scene_ids"], ["a"])
+        self.assertEqual(ask.call_args.kwargs["source"]["required_scene_ids"], ["a"])
         self.assertEqual(out["scenes"]["a"]["assets"], ["train_00", "platform_00"])
 
     def test_user_costume_reference_and_explicit_base_number(self):
@@ -394,9 +523,12 @@ class PipelineTest(TestCase):
                         props=[],scenes=[dict(scene_id="sc_01_01",setting_id="room",assets=["room_00","tech_00","tech_01"],
                                               time="日",appearance="窗外日光。")],
                         bindings=[dict(image=1,look_id="tech_01",purpose="只参考头罩的形状和扣带。")])
-        with mock.patch("core.asset_plan.review_json",return_value=dict(images=[dict(image=1,subjects=[],style_evidence="")])), mock.patch(
-                "core.production.ask",return_value=response):
+        with mock.patch("core.production_media.review_json",return_value=response) as planner, mock.patch("core.production.ask") as text_model:
             plan = plan_assets(CharacterDesignerAgent(),self.data,script,Path(self.tmp.name))
+        planner.assert_called_once()
+        self.assertEqual(planner.call_args.args[1], [photo])
+        self.assertIn('"attachment": 1',planner.call_args.args[0])
+        text_model.assert_not_called()
         assets = plan["asset_catalog"]
         self.assertEqual(set(assets), {"room_00","tech_00","tech_01"})
         self.assertIn("蓝色工装",assets["tech_00"]["description"])
@@ -454,6 +586,33 @@ class EpisodePlanningTest(TestCase):
             self.run_plan([self.plan])
         self.assertIn('核对舱单',self.episode['scenes'][0]['content'])
 
+    def test_fixed_target_lends_spare_seconds_to_the_whole_line(self):
+        self.plan["segments"][0]["target_duration_s"] = 10
+        self.plan["segments"][1]["target_duration_s"] = 2
+        _, (_, segments, target) = self.run_plan([self.plan])
+        self.assertEqual([8, 4], [seg["target_duration_s"] for seg in segments])
+        self.assertEqual(target, 12)
+
+    def test_overloaded_group_splits_between_original_units(self):
+        self.data.pop("episode_target_duration_s")
+        self.plan["episode_target_duration_s"] = None
+        self.episode["scenes"] = [dict(scene_id="a", content="甲：One two three four.\n乙：Five six seven eight.")]
+        self.plan["segments"] = [dict(scene_id="a",unit_ids=["U001","U002"],target_duration_s=5)]
+        self.caps["max_seconds"] = 6
+        _, (scenes, segments, _) = self.run_plan([self.plan])
+        self.assertEqual([["U001"],["U002"]], [s["unit_ids"] for s in segments])
+        self.assertEqual([4,4], [s["target_duration_s"] for s in segments])
+        self.assertEqual("Five six seven eight.", scenes["a"][1]["U002"]["speech"][0]["text"])
+
+    def test_line_budget_counts_pauses_and_speaker_changes(self):
+        from core.production_speech import speech_floor_ms, speech_item
+        voice = speech_item("姜妃", "That night, the Emperor dined in my chambers and stayed over. "
+                            "I braced for the worst, but he merely held me quietly as we slept.")
+        self.assertEqual(speech_floor_ms([voice]), 14900)
+        lines = [speech_item("甲","等等。"), speech_item("乙","Wait here.")]
+        self.assertEqual(speech_floor_ms(lines), 3450)
+        self.assertEqual(speech_floor_ms([]), 0)
+
     def test_unspecified_or_text_target(self):
         del self.data['episode_target_duration_s']
         self.plan['episode_target_duration_s']=None
@@ -474,11 +633,8 @@ class EpisodePlanningTest(TestCase):
         self.plan["episode_target_duration_s"] = 12
         def design(first):
             return dict(generation_mode="multiref2v",visual_plan=dict(sources=[dict(look_id="dock",purpose="空间")]),
-                        shots=[dict(unit_id="U001", duration=first, content="领航员转身。",
-                                    performance_beats=[dict(phase="middle", actor="领航员", action="转身",
-                                                            visible_result="肩膀向舷窗转动")]),
-                               dict(unit_id="U002", duration=12-first, content="指示灯亮起。",
-                                    performance_hold="留时间辨认指示灯状态")])
+                        shots=[dict(unit_id="U001", duration=first, content="领航员转身看向舷窗。"),
+                               dict(unit_id="U002", duration=12-first, content="指示灯亮起。")])
         patch=dict(segment_id="seg_01_01",path=["shots",0,"content"],value="领航员转向舷窗。")
         with mock.patch("core.production.ask", side_effect=[
             self.plan,design(1),dict(issues=[],patches=[patch])]) as calls:

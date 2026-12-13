@@ -1,0 +1,165 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Detection judge response",
+  "type": "object",
+  "properties": {
+    "results": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "dimension": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Exact human-readable dimension heading from the prompt. VideoClaw resolves it to the stored dimension ID."
+          },
+          "status": {
+            "enum": [
+              "detected",
+              "not_detected",
+              "uncertain",
+              "not_applicable"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "subject": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "expected": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "observation": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "attribution_tags": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "minItems": 1
+                },
+                "severity": {
+                  "enum": [
+                    "minor",
+                    "moderate",
+                    "major",
+                    "critical"
+                  ]
+                },
+                "evidence": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "observed": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "start_s": {
+                        "type": "number"
+                      },
+                      "end_s": {
+                        "type": "number"
+                      },
+                      "quote": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "unit_id": {
+                        "type": [
+                          "string",
+                          "integer"
+                        ]
+                      },
+                      "region": {
+                        "type": "array",
+                        "minItems": 4,
+                        "maxItems": 4,
+                        "items": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        }
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "observed"
+                    ]
+                  },
+                  "minItems": 1
+                },
+                "expected_quote": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "source_id": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "subject",
+                "expected",
+                "observation",
+                "attribution_tags",
+                "severity",
+                "evidence"
+              ]
+            }
+          }
+        },
+        "required": [
+          "dimension",
+          "status",
+          "reason",
+          "findings"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "detected"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "findings": {
+                  "minItems": 1
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "findings": {
+                  "maxItems": 0
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
+  },
+  "required": [
+    "results"
+  ]
+}

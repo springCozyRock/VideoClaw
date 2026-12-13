@@ -1,0 +1,473 @@
+{
+  "S-A1": {
+    "name": "Script Event Coverage",
+    "tags": [
+      "key event omitted",
+      "minor beat omitted",
+      "action or voiceover omitted",
+      "events do not join up",
+      "surplus plot invented",
+      "plot left vague"
+    ]
+  },
+  "S-A2": {
+    "name": "Dialogue Fidelity",
+    "tags": [
+      "key line omitted",
+      "line rewritten",
+      "wrong speaker",
+      "wrong emotional register"
+    ]
+  },
+  "S-B1": {
+    "name": "Shot Executability",
+    "tags": [
+      "ambiguous description",
+      "viewpoint unclear",
+      "blocking unclear",
+      "verbose padding",
+      "blocking not physically possible",
+      "blocking too complex"
+    ]
+  },
+  "S-B2": {
+    "name": "Restraint in Additions",
+    "tags": [
+      "key detail not supplied"
+    ]
+  },
+  "S-C1": {
+    "name": "Narrative Flow",
+    "tags": [
+      "abrupt transition",
+      "order reversed within a shot",
+      "misplaced voiceover",
+      "mixed shot sizes in one shot",
+      "setup gives away the payoff",
+      "redundant narration",
+      "self-contradiction"
+    ]
+  },
+  "S-C2": {
+    "name": "Shot Rhythm",
+    "tags": [
+      "too much action in one shot",
+      "over-fragmented cutting",
+      "key scene under-covered",
+      "transitional scene drags",
+      "no reaction shot"
+    ]
+  },
+  "S-C3": {
+    "name": "Emotional Delivery",
+    "tags": [
+      "emotion not externalised",
+      "conflict poorly staged"
+    ]
+  },
+  "I-A1": {
+    "name": "Image Technical Quality",
+    "tags": [
+      "blurred",
+      "visible noise",
+      "artefacts and colour blocks",
+      "ghosting",
+      "watermark or garbled glyphs",
+      "structural distortion"
+    ]
+  },
+  "I-B1": {
+    "name": "Subject Attributes",
+    "tags": [
+      "subject missing",
+      "subject feature wrong or missing",
+      "wrong subject colour",
+      "wrong subject material",
+      "wrong subject count",
+      "extra subject",
+      "wrong subject position",
+      "left/right mirrored",
+      "wrong expression"
+    ]
+  },
+  "I-B2": {
+    "name": "Depicted Action and Interaction",
+    "tags": [
+      "action not performed",
+      "wrong action",
+      "action mirrored",
+      "wrong interaction target",
+      "stiff pose"
+    ]
+  },
+  "I-B3": {
+    "name": "Scene and Spatial Layout",
+    "tags": [
+      "wrong scene type",
+      "wrong bearing",
+      "wrong occlusion",
+      "wrong relative position",
+      "scene element missing"
+    ]
+  },
+  "I-B4": {
+    "name": "Framing and Visual Style",
+    "tags": [
+      "wrong shot size or viewpoint",
+      "wrong composition",
+      "wrong lighting mood",
+      "wrong art style"
+    ]
+  },
+  "I-C1": {
+    "name": "Facial Identity",
+    "tags": [
+      "features do not match",
+      "wrong face shape",
+      "distinguishing feature lost",
+      "identity drift",
+      "face breakdown"
+    ]
+  },
+  "I-C2": {
+    "name": "Costume and Appearance",
+    "tags": [
+      "wrong hairstyle",
+      "wrong hair colour",
+      "wrong garment style",
+      "wrong garment colour",
+      "accessory missing or wrong",
+      "wrong to station or period"
+    ]
+  },
+  "I-C3": {
+    "name": "Key Element Fidelity",
+    "tags": [
+      "prop drawn as something else",
+      "wrong prop form",
+      "wrong prop colour",
+      "wrong prop material",
+      "wrong prop count",
+      "prop missing"
+    ]
+  },
+  "I-D1": {
+    "name": "Character Consistency Across Panels",
+    "tags": [
+      "face differs across panels",
+      "costume differs across panels",
+      "accessories differ across panels",
+      "identity drift",
+      "face breakdown"
+    ]
+  },
+  "I-D2": {
+    "name": "Subject and Scene Integration",
+    "tags": [
+      "cut-out, pasted-on look",
+      "subject and scene lighting mismatch",
+      "floating, not grounded",
+      "panels copy-pasted"
+    ]
+  },
+  "I-D3": {
+    "name": "Scene Reference Consistency",
+    "tags": [
+      "spatial structure changed",
+      "object bearing changed",
+      "light direction inconsistent",
+      "prop placement changed"
+    ]
+  },
+  "I-D4": {
+    "name": "Screen Direction Across Panels",
+    "tags": [
+      "characters swapped left/right",
+      "position drift",
+      "excessive displacement across panels",
+      "eyelines inconsistent",
+      "motion direction reversed"
+    ]
+  },
+  "I-D5": {
+    "name": "Style Consistency",
+    "tags": [
+      "art style differs across panels",
+      "colour grade differs within a scene",
+      "animation and live action mixed"
+    ]
+  },
+  "I-E1": {
+    "name": "Human Anatomy",
+    "tags": [
+      "extra or missing fingers",
+      "limbs twisted or fused",
+      "limb clipping",
+      "limb missing",
+      "facial proportions off",
+      "impossible pose",
+      "stiff, unnatural pose"
+    ]
+  },
+  "I-E2": {
+    "name": "Scene Physics",
+    "tags": [
+      "object floating",
+      "clipping through geometry",
+      "perspective or scale distorted",
+      "lighting or reflection contradictory"
+    ]
+  },
+  "MI-D1": {
+    "name": "Character Consistency Across Keyframes",
+    "tags": [
+      "face differs across shots",
+      "costume differs across shots",
+      "accessories differ across shots",
+      "identity drift",
+      "face swap across shots"
+    ]
+  },
+  "MI-D2": {
+    "name": "Subject and Scene Integration Across Keyframes",
+    "tags": [
+      "cut-out, pasted-on look",
+      "subject and scene lighting mismatch"
+    ]
+  },
+  "MI-D3": {
+    "name": "Scene Consistency Across Keyframes",
+    "tags": [
+      "layout change",
+      "furnishing change",
+      "lighting or colour shift",
+      "disordered scene cuts"
+    ]
+  },
+  "MI-D4": {
+    "name": "Spatial Orientation Across Keyframes",
+    "tags": [
+      "axis crossed, left/right swapped",
+      "eyelines inconsistent",
+      "motion direction reversed",
+      "abrupt camera-position change"
+    ]
+  },
+  "MI-D5": {
+    "name": "Style Consistency Across Keyframes",
+    "tags": [
+      "art style jumps",
+      "colour grade differs within a scene",
+      "lighting differs within a scene",
+      "inconsistent texture"
+    ]
+  },
+  "V-A1": {
+    "name": "Picture and Material Quality",
+    "tags": [
+      "blurred, low resolution",
+      "noise and artefacts",
+      "material distorted",
+      "waxy, plastic skin"
+    ]
+  },
+  "V-B1": {
+    "name": "Subject Fidelity",
+    "tags": [
+      "subject missing",
+      "appearance differs from the reference",
+      "wrong subject colour",
+      "wrong subject material",
+      "wrong subject count",
+      "extra subject"
+    ]
+  },
+  "V-B2": {
+    "name": "Framing and Camera Fidelity",
+    "tags": [
+      "wrong shot size or viewpoint",
+      "wrong composition",
+      "camera move does not follow the instruction",
+      "wrong lighting mood",
+      "wrong art style"
+    ]
+  },
+  "V-B3": {
+    "name": "Keyframe Adherence",
+    "tags": [
+      "deviates from the given keyframe",
+      "drifts from the reference during motion"
+    ]
+  },
+  "V-C1": {
+    "name": "Character Consistency Within the Shot",
+    "tags": [
+      "subject flicker",
+      "face breakdown or swap",
+      "garment colour change",
+      "garment style change"
+    ]
+  },
+  "V-C2": {
+    "name": "Scene and Prop Consistency Within the Shot",
+    "tags": [
+      "background layout change",
+      "furnishing change",
+      "colour grade change",
+      "prop state jumps"
+    ]
+  },
+  "V-C3": {
+    "name": "Style Consistency Within the Shot",
+    "tags": [
+      "art style jumps",
+      "colour grade jumps"
+    ]
+  },
+  "V-C4": {
+    "name": "Action Consistency Within the Shot",
+    "tags": [
+      "action jumps at the join",
+      "stiff action join",
+      "action contradicts itself"
+    ]
+  },
+  "V-C5": {
+    "name": "Subject and Scene Integration in Motion",
+    "tags": [
+      "cut-out, pasted-on look",
+      "subject and scene lighting mismatch",
+      "floating, not grounded",
+      "frames duplicated"
+    ]
+  },
+  "V-C6": {
+    "name": "On-screen Text Stability",
+    "tags": [
+      "garbled glyphs",
+      "glyph deformation",
+      "text flicker"
+    ]
+  },
+  "V-D1": {
+    "name": "Motion Smoothness",
+    "tags": [
+      "stutter and dropped frames",
+      "teleporting",
+      "jitter"
+    ]
+  },
+  "V-D2": {
+    "name": "Range of Motion",
+    "tags": [
+      "too static",
+      "motion amplitude distorted"
+    ]
+  },
+  "V-D3": {
+    "name": "Physical Plausibility",
+    "tags": [
+      "weightless floating",
+      "clipping",
+      "unconvincing collision",
+      "unnatural inertia",
+      "appears or vanishes from nowhere"
+    ]
+  },
+  "V-D4": {
+    "name": "Action Completion and Event Order",
+    "tags": [
+      "effect precedes cause",
+      "events out of order",
+      "cause and effect do not match",
+      "action not performed",
+      "action wrong or incomplete"
+    ]
+  },
+  "V-F3": {
+    "name": "Character Performance",
+    "tags": [
+      "blank, monotonous expression",
+      "wrong eyeline",
+      "overacted, out of character"
+    ]
+  },
+  "MV-C1": {
+    "name": "Character Consistency Across Shots",
+    "tags": [
+      "face differs across shots",
+      "face breakdown or swap",
+      "garment colour change",
+      "garment style change",
+      "identity drift"
+    ]
+  },
+  "MV-C2": {
+    "name": "Scene and Prop Consistency Across Shots",
+    "tags": [
+      "background layout change",
+      "furnishing change",
+      "colour grade change",
+      "prop state jumps"
+    ]
+  },
+  "MV-C3": {
+    "name": "Style Consistency Across Shots",
+    "tags": [
+      "art style jumps to another medium",
+      "colour grade differs within a scene",
+      "animation and live action mixed"
+    ]
+  },
+  "MV-C4": {
+    "name": "Cross-shot Action Continuity",
+    "tags": [
+      "action discontinuity at the join",
+      "action contradicts itself",
+      "axis crossed, left/right swapped",
+      "eyelines inconsistent",
+      "motion direction reversed",
+      "abrupt camera-position change"
+    ]
+  },
+  "MV-C6": {
+    "name": "Text Stability Across Shots",
+    "tags": [
+      "text changes across shots",
+      "garbled glyphs",
+      "glyph deformation"
+    ]
+  },
+  "MV-D4": {
+    "name": "Cross-shot Cause and Event Order",
+    "tags": [
+      "effect precedes cause across shots",
+      "events out of order across shots",
+      "cause and effect do not match across shots",
+      "action never completed across shots"
+    ]
+  },
+  "MV-F3": {
+    "name": "Cross-shot Performance Continuity",
+    "tags": [
+      "emotion breaks between shots",
+      "emotional intensity jumps",
+      "performance style shifts",
+      "out of character across shots"
+    ]
+  },
+  "V-E1": {
+    "name": "Dialogue Delivery",
+    "tags": [
+      "line misread or words dropped",
+      "lines out of order",
+      "wrong speaker"
+    ]
+  },
+  "MV-E1": {
+    "name": "Cross-shot Dialogue Continuity",
+    "tags": [
+      "dialogue broken across shots"
+    ]
+  }
+}

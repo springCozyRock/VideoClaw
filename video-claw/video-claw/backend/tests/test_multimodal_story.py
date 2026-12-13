@@ -44,7 +44,7 @@ class MultimodalStoryTests(unittest.TestCase):
                           paragraphs=[dict(paragraph_id="p_01_01",content="The child arrives.",entities=[])])])
             answer = dict(visual_style="ink",characters=[],props=[],bindings=[],
                           settings=[dict(setting_id="garden",name="Garden",description="A garden")])
-            with patch("core.production.ask",return_value=answer) as model, patch("core.asset_plan.review_json") as second:
+            with patch("core.production.ask",return_value=answer) as model, patch("core.production_media.review_json") as second:
                 plan_assets(CharacterDesignerAgent(),data,script,Path(tmp))
                 second.assert_not_called()
                 self.assertEqual(model.call_args.kwargs["observations"],[dict(image=1,evidence="Red coat.")])

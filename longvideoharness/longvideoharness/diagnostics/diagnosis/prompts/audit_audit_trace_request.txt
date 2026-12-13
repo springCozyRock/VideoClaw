@@ -1,0 +1,5 @@
+${context}
+只复核文本对原文的解释。输出键 verdict, quote_ids, conclusion, upstream_ids, test_variable。
+待审意见：${context_2}
+证据：${context_3}
+可引用的原文：${context_4}
