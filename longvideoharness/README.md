@@ -1,21 +1,34 @@
-# longvideoharness 0.1.0
+# LongVideoHarness
 
-面向视频生成 Agent 的制作记忆。基础记忆库使用 Python 3.10+ 标准库。媒体检查按需使用 Pillow 和 FFmpeg。模型评审、制图和渲染由宿主提供，见 [联合开发说明](../docs/development/README.md)。
+LongVideoHarness 接入外部视频制作系统。它在生成前选择约束和素材，产物生成后按版本检查、归因和验证修复，后台将可靠的对照结果记为经验。VideoClaw 是一个具体宿主。
 
-## 代码导航
+[架构和事件流](docs/architecture.md) · [接口与离线示例](docs/integration.md) · [记忆与检索](docs/memory.md) · [质检与修复](docs/repair.md) · [联合开发](../docs/development/README.md)
 
-| 要处理的问题 | 从哪里开始 |
+## 从哪开始读
+
+以下路径相对于源码包 `longvideoharness/`。每个会话使用独立的 SQLite 事件库。核心库支持 Python 3.10+，媒体检查按需使用 FFmpeg 和 Pillow。实际模型调用、任务续跑与凭据由宿主负责。
+
+| 要解决的问题 | 源码入口 |
 | --- | --- |
-| 制作事件、记忆与订阅 | `longvideoharness/event_log/`（`harness.py`、`transcript_store.py`、`evidence_retrieve.py`、`event_subscription.py`、`dream_cursor.py`） |
-| 镜头上下文与空间关系 | `scene_reference/adaptive_reference_policy.py`、`scene_reference/async_cue_queue.py`、`spatial_memory/segment_spatial_facts.py` |
-| 切点观察与缺参考图修复 | `cut_review/cut_observation.py`、`missing_reference/missing_reference_repair.py` |
-| 对接 VideoClaw 的原生产物 | `longvideoharness/adapters/` |
-| 诊断流程与各阶段提示词 | `longvideoharness/diagnostics/`，入口在 `diagnostics/pipeline.py`，各命令在 `diagnostics/commands/` |
-| 离线回放 | `offline_replay/videoclaw_session_replay.py`、`offline_replay/spatial_opening_replay.py` |
+| 宿主如何调用、订阅或添加检查 | [harness.py](longvideoharness/harness.py)、[hooks.py](longvideoharness/hooks.py)、[adapters/](longvideoharness/adapters/) |
+| L1 本次请求注入什么 | [memory/l1_context/](longvideoharness/memory/l1_context/) 下的 compiler、video_references 和 reference_checks |
+| L2 哪些策略有过成功或失败的记录 | [memory/l2_notes/](longvideoharness/memory/l2_notes/) 下的 notes、experience |
+| L3 谁在这一镜出场，角色状态如何变化 | [memory/l3_representations/](longvideoharness/memory/l3_representations/) 下的 story_events、spatial |
+| L4 数据从哪里来，替换哪个版本会影响哪些产物 | [memory/l4_transcripts/](longvideoharness/memory/l4_transcripts/) 下的 store、lineage、subscriptions |
+| 从单集缺陷走完一次修复 | [repair/episode_loop.py](longvideoharness/repair/episode_loop.py) 串联 detection、attribution、planning、verification |
+| 复盘结果如何修订经验 | [dreaming/](longvideoharness/dreaming/) 下的 worker、consolidation |
+| 如何回放旧素材、运行诊断命令 | [replay/](longvideoharness/replay/)、[diagnostics/commands/](longvideoharness/diagnostics/commands/) |
 
-表中路径相对于源码包 `longvideoharness/`。根目录同名模块（`harness.py`、`transcripts.py`、`memory.py`、`adaptive.py`、`learning.py`、`repair.py`、`replay.py` 等）只再导出这些实现，供现有导入路径使用。安装生成的 `build/` 和 `*.egg-info/` 属于构建产物。
+测试对应 `tests/memory/`、`tests/repair/`、`tests/dreaming/`、`tests/integration/`。单独运行可用 `python -m unittest discover -s tests`。从仓库根目录运行 `bash scripts/test.sh` 同时验证隔离的 VideoClaw 后端。
 
-测试按职责放在 `tests/core/`（契约、修复、订阅与适配）、`tests/context/`（上下文和参考范围）、`tests/diagnostics/`（诊断与验证）。在本 README 所在目录运行 `python -m unittest discover -s tests`。
+## 阅读一条真实调用链
+
+1. 在 `adapters/videoclaw.py` 看一次分镜如何落盘，并通过 `before_step` 组成评审上下文。
+2. 在 `repair/detection/stage_gate.py` 看已选素材与实际提交之间的检查。已确认冲突会阻止本次提交。
+3. 在 `repair/planning/video_candidates/` 看按需修复、预算预留与候选生成，在 `repair/verification/outcome.py` 看版本比较记录。
+4. 在 `dreaming/consolidation.py` 看游标如何推进，再到 `memory/l2_notes/notes.py` 看支持案例、反例与失效处理。
+
+兼容旧的 `longvideoharness.diagnostics.*` 和旧事件库。新代码使用上表中的归属路径。历史导入集中在 `_compat.py` 与诊断命令入口维护。
 
 ## 在 VideoClaw 中启用
 

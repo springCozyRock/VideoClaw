@@ -4,17 +4,17 @@ import json
 from pathlib import Path
 
 from longvideoharness import Harness
-from longvideoharness.diagnostics.detection.native import read_episode
-from longvideoharness.diagnostics.detection.registry import register_findings
-from longvideoharness.diagnostics.detection.scanner import VERSION
-from longvideoharness.diagnostics.diagnosis.audit import audit_trace
-from longvideoharness.diagnostics.diagnosis.investigation import historical_alternative, inspect_finding
-from longvideoharness.diagnostics.diagnosis.provider import judge
-from longvideoharness.diagnostics.verification.trials import validate
+from longvideoharness.repair.detection.native import read_episode
+from longvideoharness.repair.detection.registry import register_findings
+from longvideoharness.repair.detection.scanner import VERSION
+from longvideoharness.repair.attribution.audit import audit_trace
+from longvideoharness.repair.attribution.investigation import historical_alternative, inspect_finding
+from longvideoharness.repair.attribution.provider import judge
+from longvideoharness.repair.verification.trials import validate
 
 
 def diagnosis_main():
-    from longvideoharness.diagnostics.diagnosis.provider import judge
+    from longvideoharness.repair.attribution.provider import judge
     p = argparse.ArgumentParser()
     p.add_argument("session",type=Path)
     p.add_argument("--trace",type=int,nargs="+")
@@ -29,7 +29,7 @@ def diagnosis_main():
         with store.connect() as db:
             ids=[r[0] for r in db.execute("SELECT max(seq) FROM events WHERE kind='episode_video' GROUP BY key")]
         if args.manifest:
-            from longvideoharness.diagnostics.detection.manifest import load_manifest
+            from longvideoharness.repair.detection.manifest import load_manifest
             episodes=load_manifest(store,args.manifest)
         else:
             episodes=[read_episode(store,i,Path.cwd()) for i in ids]

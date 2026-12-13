@@ -1,11 +1,11 @@
 """Selected VideoClaw clip -> versioned world-space facts -> sparse opening constraints."""
 import json
 
-from ..cue_ahead import cue, consume
-from longvideoharness.diagnostics.detection.native import frames, item, contact_sheet
-from longvideoharness.diagnostics.diagnosis.provider import judge
-from longvideoharness.diagnostics.detection.protocol import MODEL
-from ..spatial import NEEDS, record_segment
+from longvideoharness.background_jobs import cue, consume
+from longvideoharness.repair.detection.native import frames, item, contact_sheet
+from longvideoharness.repair.attribution.provider import judge
+from longvideoharness.repair.detection.protocol import MODEL
+from longvideoharness.memory.l3_representations.spatial import NEEDS, record_segment
 
 VERSION = "opening-v2"
 FIELDS = """Return {"facts":[{"subject":"participant ID","roles":{"participant ID":"role"},
@@ -102,7 +102,7 @@ def opening(store, seg, prompt, call=judge, catalog=None, *, ready_only=False):
     signature=[VERSION,MODEL,seg["segment_id"],prompt,packet,refs]
     ticket=cue(store,"spatial-opening",signature,run)
     if ready_only:
-        from ..cue_ahead import ready_value
+        from longvideoharness.background_jobs import ready_value
         decision=ready_value(store,ticket,seg["segment_id"])
         if not decision: return [],[]
     else:

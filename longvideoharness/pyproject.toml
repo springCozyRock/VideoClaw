@@ -15,4 +15,9 @@ include = ["longvideoharness*"]
 longvideoharness-replay = "longvideoharness.replay:main"
 
 [tool.setuptools.package-data]
-"longvideoharness.diagnostics" = ["*/prompts/*.txt", "detection/*.yaml", "detection/*.json", "learning/*.json"]
+"longvideoharness.repair.detection" = ["prompts/*.txt", "*.yaml", "*.json"]
+"longvideoharness.repair.attribution" = ["prompts/*.txt"]
+"longvideoharness.repair.planning" = ["prompts/*.txt"]
+"longvideoharness.repair.verification" = ["prompts/*.txt"]
+"longvideoharness.memory.l2_notes" = ["prompts/*.txt", "*.json"]
+"longvideoharness.memory.l1_context.reference_checks" = ["prompts/*.txt"]

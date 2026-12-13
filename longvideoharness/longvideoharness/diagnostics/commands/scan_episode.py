@@ -7,9 +7,9 @@ from pathlib import Path
 
 from longvideoharness import Harness
 from longvideoharness.diagnostics.commands.write_report_json import atomic, merge_problems
-from longvideoharness.diagnostics.detection.native import read_episode
-from longvideoharness.diagnostics.detection.protocol import CARDS, MODEL, DISABLED, AUXILIARY
-from longvideoharness.diagnostics.detection.scanner import VERSION, jobs, run_job
+from longvideoharness.repair.detection.native import read_episode
+from longvideoharness.repair.detection.protocol import CARDS, MODEL, DISABLED, AUXILIARY
+from longvideoharness.repair.detection.scanner import VERSION, jobs, run_job
 
 
 def scan_main():
@@ -36,7 +36,7 @@ def scan_main():
         with store.connect() as db:
             ends = list(db.execute("SELECT max(seq) FROM events WHERE kind='episode_video' GROUP BY key ORDER BY CAST(key AS INTEGER)"))
         if args.manifest:
-            from longvideoharness.diagnostics.detection.manifest import load_manifest
+            from longvideoharness.repair.detection.manifest import load_manifest
             episodes = load_manifest(store,args.manifest)
         elif not ends:
             raise ValueError("No episode_video")
@@ -54,8 +54,8 @@ def scan_main():
         if args.plan:
             print(json.dumps(report,ensure_ascii=False),flush=True)
             return
-        from longvideoharness.diagnostics.diagnosis.provider import judge_object as judge
-        from longvideoharness.diagnostics.detection.registry import register_findings
+        from longvideoharness.repair.attribution.provider import judge_object as judge
+        from longvideoharness.repair.detection.registry import register_findings
         output = args.session/("diagnosis"+("-"+"-".join(args.groups) if args.groups else "")+".json")
         problem_positions = {}
         completed=[]
@@ -73,12 +73,12 @@ def scan_main():
                     report["errors"].append(dict(group=j["group"],scope=j["scope"],error=str(exc)[:600]))
                 atomic(output,report)
         if args.audit_clean:
-            from longvideoharness.diagnostics.detection.negative_audit import audit
+            from longvideoharness.repair.detection.negative_audit import audit
             report["negative_audit"]=audit(store,completed,args.audit_clean,judge)
             for audit_row in report["negative_audit"]:
                 merge_problems(report["problem_instances"], problem_positions, audit_row["problem_instances"])
         if args.investigate:
-            from longvideoharness.diagnostics.diagnosis.investigation import inspect_finding
+            from longvideoharness.repair.attribution.investigation import inspect_finding
             ids={i for scan in report["scans"] for i in scan["finding_ids"]}
             ids.update(i for scan in report.get("negative_audit",[]) for i in scan["candidate_findings"])
             report["attributions"]=[]

@@ -14,7 +14,7 @@ def main():
         sys.argv.remove("--batch")
         batch_main()
     elif "--issues" in sys.argv:
-        from longvideoharness.diagnostics.diagnosis.issues import main as issues_main
+        from longvideoharness.repair.attribution.issues import main as issues_main
         issues_main()
     elif any(flag in sys.argv for flag in ("--trace", "--audit", "--validation-spec")):
         diagnosis_main()

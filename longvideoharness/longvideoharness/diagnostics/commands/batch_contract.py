@@ -10,16 +10,16 @@ from pathlib import Path
 
 from longvideoharness import Harness
 from longvideoharness.diagnostics.commands.write_report_json import save
-from longvideoharness.diagnostics.detection.native import filehash, read_episode
-from longvideoharness.diagnostics.detection.protocol import MODEL, CARDS, DISABLED
-from longvideoharness.diagnostics.detection.registry import register_findings
-from longvideoharness.diagnostics.detection.scanner import VERSION, jobs, run_job, groups_of
-from longvideoharness.diagnostics.diagnosis.provider import judge
+from longvideoharness.repair.detection.native import filehash, read_episode
+from longvideoharness.repair.detection.protocol import MODEL, CARDS, DISABLED
+from longvideoharness.repair.detection.registry import register_findings
+from longvideoharness.repair.detection.scanner import VERSION, jobs, run_job, groups_of
+from longvideoharness.repair.attribution.provider import judge
 from longvideoharness.replay import replay
 
 
 def batch_trace(store,events,segments):
-    from longvideoharness.diagnostics.diagnosis.investigation import inspect_finding
+    from longvideoharness.repair.attribution.investigation import inspect_finding
     result=[]
     for event in events:
         try:

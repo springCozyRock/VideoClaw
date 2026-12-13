@@ -1,2 +1,58 @@
-"""Compatibility re-export. Implementation: longvideoharness.event_log.harness."""
-from longvideoharness.event_log.harness import *
+"""Public entry point for production hosts and replay clients."""
+from . import dreaming
+from .hooks import Hooks, StageBlocked
+from .memory.l1_context import evidence
+from .memory.l4_transcripts.lineage import ancestors, downstream
+from .memory.l4_transcripts.store import Transcripts
+from .memory.l4_transcripts.subscriptions import Subscription
+
+
+class Harness(Transcripts):
+    def __init__(self, directory, *, hooks=None):
+        super().__init__(directory)
+        self.hooks = hooks or Hooks()
+
+    def lineage(self, seq):
+        return ancestors(self, seq)
+
+    def affected(self, seq, *, within=None):
+        return downstream(self, seq, within=within)
+
+    def before_step(self, **query):
+        """Compile a budgeted context and pin its evidence."""
+        from .memory.l1_context.compiler import compile_context
+        return compile_context(self, **query)
+
+    def after_artifact(self, seq, *, checks=(), require_pass=False):
+        """Check the committed version before the host starts downstream work."""
+        from .repair.detection.stage_gate import assess
+        decision = assess(self, seq, (*self.hooks.checks, *checks))
+        if require_pass and decision["status"] == "blocked":
+            raise StageBlocked(decision)
+        return decision
+
+    def repair_finding(self, episode, finding, judge, *, max_segments=1, image_model=None,
+                       render_candidate=None):
+        """Run a grounded repair. A live host can incur rendering and evaluation costs."""
+        from .repair.episode_loop import close_loop
+        return close_loop(self, episode, finding, judge, max_segments=max_segments,
+                          image_model=image_model, render_candidate=render_candidate)
+
+    def retrieve(self, **query):
+        if query.get("task") == "segment_opening":
+            from .memory.l3_representations.spatial import retrieve
+            return retrieve(self, **query)
+        if query.get("task") in ("entity_timeline", "story_events"):
+            from .memory.l3_representations.story_events import retrieve
+            return retrieve(self, **query)
+        return evidence.retrieve(self, **query)
+
+    def dream(self, batch_size=64):
+        return dreaming.dream(self, batch_size)
+
+    def schedule_dream(self):
+        from .dreaming.worker import schedule
+        return schedule(self)
+
+    def subscribe(self, name, handler, *, kinds=(), start="latest"):
+        return Subscription(self, name, handler, kinds, start)

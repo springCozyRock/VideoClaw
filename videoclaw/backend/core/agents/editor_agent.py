@@ -190,9 +190,7 @@ class VideoEditorAgent(AgentInterface):
         from core.harness_hooks import adapter_for
         memory = adapter_for(input_data)
         if memory:
-            for video in final_results:
-                if video.get("manifest"):
-                    memory.episode(video)
+            memory.assembly(final_results)
         self._report_progress("后期制作", "成片完成", 100)
 
         return {

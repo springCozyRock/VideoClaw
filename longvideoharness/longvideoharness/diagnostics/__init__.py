@@ -1,12 +1,8 @@
-"""Five-stage VideoClaw detection, diagnosis, repair, verification and learning."""
-from pathlib import Path
-from string import Template
+"""Diagnostic CLI and compatibility for older callers."""
+from longvideoharness._compat import diagnostic_imports
+from longvideoharness.prompts import read_prompt
 
-
-def read_prompt(stage, name, **values):
-    text = (Path(__file__).with_name(stage) / "prompts" / (name + ".txt")).read_text()
-    return Template(text).substitute(values) if values else text
-
+diagnostic_imports()
 
 # Preserve imports used by earlier notebooks and immutable experiment scripts.
 import importlib

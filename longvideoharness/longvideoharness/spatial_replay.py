@@ -1,5 +1,5 @@
-"""Compatibility re-export. Implementation: longvideoharness.offline_replay.spatial_opening_replay."""
-from longvideoharness.offline_replay.spatial_opening_replay import *
+"""Compatibility re-export. Implementation: longvideoharness.replay.spatial."""
+from longvideoharness.replay.spatial import *
 
 
 if __name__ == "__main__":

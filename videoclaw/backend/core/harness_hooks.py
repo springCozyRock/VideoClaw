@@ -55,6 +55,8 @@ class TracedClient:
         from longvideoharness.adapters.videoclaw import schedule
         store = self.adapter.store
         key = self.segment_id+"/"+uuid4().hex
+        if len(self.parents) == 1 and store.get(self.parents[0])["kind"] == "video_context":
+            self.adapter.before_submit(self.parents[0], kwargs)
         if self.validate:
             self.validate(kwargs)
         attempt = store.record("video_attempt",key,kwargs,inputs=self.parents)
