@@ -26,5 +26,8 @@ longvideoharness/dist/
 /result
 /results
 /img_logs
-/.tmp_story*_refs/
+/.tmp_story*_refs
 /story*.mp4
+/research/benchmarks
+/research/configs
+/research/evaluation
