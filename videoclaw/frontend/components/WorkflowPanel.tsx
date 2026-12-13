@@ -132,9 +132,6 @@ export default function WorkflowPanel() {
   const [history, setHistory] = useState<HistoryItem[]>([]);
   const [projectParams, setProjectParams] = useState<ProjectParams | null>(null);
   const [autoMode, setAutoMode] = useState(false);
-  // 用于顶栏流程图状态判断
-  const [currentStageFromSession, setCurrentStageFromSession] = useState<string | null>(null);
-  const [completedStagesFromSession, setCompletedStagesFromSession] = useState<string[]>([]);
 
   const abortRef = useRef<AbortController | null>(null);
   const stoppedRef = useRef(false);
@@ -645,10 +642,6 @@ export default function WorkflowPanel() {
       if (result.status_map) {
         setGlobalStatusMap(result.status_map);
       }
-      setCompletedStagesFromSession(prev => [...prev, stageId]);
-      if (result.next_stage) {
-        setCurrentStageFromSession(result.next_stage);
-      }
 
       if (result.next_stage) {
         const idx = STAGE_ORDER.indexOf(stageId);
@@ -721,19 +714,14 @@ export default function WorkflowPanel() {
             if (autoModeRef.current) {
               await continueWorkflow(sessionId);
               updateStageState(nextStage, { status: 'completed', progressMessage: '已自动确认' });
-              setCompletedStagesFromSession(prev => [...prev, nextStage]);
-              setCurrentStageFromSession(nextStage);
             } else {
               updateStageState(nextStage, { status: 'completed' });
-              setCompletedStagesFromSession(prev => [...prev, nextStage]);
-              setCurrentStageFromSession(nextStage);
               setActiveStage(nextStage);
               break;
             }
           } else if (nStageStatus === 'waiting') {
             // 用户需要介入，停止自动执行
             updateStageState(nextStage, { status: 'waiting' });
-            setCurrentStageFromSession(nextStage);
             setActiveStage(nextStage);
             break;
           }
@@ -928,8 +916,8 @@ export default function WorkflowPanel() {
         patch = { characters: chars, settings: sets };
       } else if (stageId === 'storyboard') {
         // 分镜阶段：保存 shots 数据（排除 original_shots，只保留 artifact 需要的字段）
-        const { original_shots, ...rest } = selections;
-        patch = { ...rest, user_modified: true };
+        patch = { ...selections, user_modified: true };
+        delete patch.original_shots;
       } else if (stageId === 'reference_generation') {
         const { _editDescs, ...restSelections } = selections;
         const scenes = (art.scenes || []).map((s: any) => ({
@@ -1130,10 +1118,7 @@ export default function WorkflowPanel() {
       const allStatusStages = Object.keys(stMap);
       const currentStage = status.current_stage;
       
-      // 保存到 state 供顶栏流程图使用
-      setCurrentStageFromSession(currentStage || null);
       const completedStages = allStatusStages.filter(k => ["completed", "session_completed"].includes(stMap[k]));
-      setCompletedStagesFromSession(completedStages);
 
       for (const sName of allStatusStages) {
         const cStatus = stMap[sName];
