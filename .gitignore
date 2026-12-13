@@ -1,3 +1,30 @@
 # Ignore MacOS system files
 .DS_Store
 dev/
+# Python and local builds
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.venv/
+longvideoharness/build/
+longvideoharness/dist/
+
+# Private server mounts and experiment outputs (including symlinks)
+/.env
+/.cache
+/.venvs
+/benchmarks
+/configs
+/datasets
+/environments
+/evaluation
+/experiments
+/third_party
+/workspace
+/result
+/results
+/img_logs
+/.tmp_story*_refs/
+/story*.mp4
