@@ -52,7 +52,7 @@ class Best3Test(TestCase):
             if prompt.startswith(hc.IMAGE): return dict(status="conflict",observation="wrong material")
             if prompt.startswith(hc.PAIR): return dict(construction="conflict",surrounding_layout="preserved",observation="revise support")
             return dict(best=2,reason="B preserves layout and improves the target")
-        with mock.patch.object(hc,"applies_to_segment",return_value=True),mock.patch.object(hc,"judge",side_effect=judge),mock.patch(
+        with mock.patch("longvideoharness.diagnostics.repair.cues.reference_image_ticket.applies_to_segment",return_value=True),mock.patch.object(hc,"judge",side_effect=judge),mock.patch(
                 "longvideoharness.diagnostics.repair.executor.ProductionServices.generate_reference",side_effect=generate) as render:
             def schedule():
                 return hc.reference_tickets(self.memory,seg,rows,art,{("x","x"):note},data)["slot"]
