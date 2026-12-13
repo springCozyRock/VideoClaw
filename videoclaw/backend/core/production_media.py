@@ -10,8 +10,13 @@ import tempfile
 from pathlib import Path
 from uuid import uuid4
 
-from core.production import capabilities, read_json, render
-from core.production_speech import clean_old_visual, narrative_text, render_speech
+from core.media.assets import (
+    approved_asset_versions, asset_drawing_prompt, generated_review_prompt,
+    image_limit, project_style, source_bindings,
+)
+from core.media.references import frame_sources, slots
+from core.media.video_request import timeline, video_request
+from core.production import read_json, render
 
 
 def safe_key(key):
@@ -81,45 +86,6 @@ def allowed_reference(path, data):
         return False
     save_record(record,dict(review,path=path,sha256=digest))
     return review["allowed"]
-
-
-def project_style(data):
-    script = data.get("_session_artifacts", {}).get("script_generation", {})
-    planned = data.get("_session_artifacts", {}).get("character_design", {}).get("asset_plan", {})
-    return data.get("_asset_style") or script.get("visual_style") or planned.get("visual_style") or data.get("style") or ""
-
-
-def asset_drawing_prompt(category, template, style, brief, sources, variant):
-    from prompts.loader import load_prompt
-    # Select the variant instructions before interpolating any user text.
-    template_text = load_prompt(category, template)
-    if "<variant>" in template_text:
-        before, rest = template_text.split("<variant>", 1)
-        variant_text, after = rest.split("</variant>", 1)
-        template_text = before + (variant_text if variant else "") + after
-    return template_text.format(style=style, brief=brief if isinstance(brief, str) else json.dumps(brief, ensure_ascii=False),
-                                sources=json.dumps(sources, ensure_ascii=False))
-
-
-def generated_review_prompt(category, evaluator, brief, style, *, selection=False):
-    checks = {
-        "character": "Inspect the requested four views in order: frontal portrait, front full body, side full body and rear full body. Check visibility, anatomy, consistent scale and white background.",
-        "setting": "Check the depicted setting, occupancy, scale, layout and visible overlays against the brief.",
-        "prop": "Check the shape, parts, material and requested state of the depicted object.",
-        "eval_frame": "Check the required instant, visible action, framing and contact relationships.",
-        "eval_grid": "Read the panels in their specified order. Check each requested visible state and the transitions between panels."
-    }
-    output = ("Rank the attached candidates in attachment order, starting at 1. Return JSON with candidate "
-              "(integer), usable (boolean), reason and remaining_issues (array). Choose the closest even if all have defects."
-              if selection else
-              "Return JSON with is_acceptable and blocking (booleans), issues (array) and suggested_fix (string). "
-              "Set blocking only if the observed defect makes the asset unusable. Report an empty issues array when acceptable.")
-    return render("reference", "eval_generated", kind=category if category != "reference" else evaluator,
-                  brief=brief, style=style, checks=checks[category if category != "reference" else evaluator], output=output)
-
-
-def image_limit(data):
-    return 2 if data.get("production_gate") else 3
 
 
 def make_image(agent, data, client, row, category, template, evaluator, brief, sources, force=False, *, variant=False):
@@ -334,36 +300,6 @@ def _draw(agent,data,client,row,category,template,evaluator,brief,sources,force,
         feedback=review.get("suggested_fix") or review.get("issues") or brief
 
 
-def source_bindings(catalog, previous):
-    refs = {}
-    for key, asset in catalog.items():
-        items = list(asset.get("source_refs", []))
-        if not items and asset.get("reference_file") and not asset["base"]:
-            items = [dict(path=asset["reference_file"], sha256=asset["reference_sha256"], purpose="Use the location layout." if asset["group"] == "settings" else asset["name"])]
-        if "source_refs" not in asset and not items:
-            items = previous.get(key, {}).get("source_refs", [])
-        for item in items:
-            if hashlib.sha256(Path(item["path"]).read_bytes()).hexdigest() != item["sha256"]:
-                raise ValueError("用户参考图内容与记录不符")
-        refs[key] = items
-    return refs
-
-
-def approved_asset_versions(row):
-    selected = row.get("selected")
-    if not selected:
-        return []
-    versions = [selected]
-    records = row.get("records", {})
-    selected_spec = records.get(selected, {}).get("signature")
-    for path in row.get("versions", []):
-        record = records.get(path, {})
-        if (path != selected and record.get("signature") == selected_spec
-                and record.get("review", {}).get("is_acceptable") is True):
-            versions.append(path)
-    return versions
-
-
 def review_asset_set(data, rows, folder):
     if len(rows) < 2:
         return {}
@@ -563,34 +499,6 @@ def assets(agent,data,client,iv):
         return result(data, rows, style_issues=issues, **({"asset_plan":plan} if plan else {}))
 
 
-def slots(seg):
-    mode,p=seg["generation_mode"],seg["visual_plan"]
-    visual_shots = [{k:v for k,v in shot.items() if k not in ("source_text","spoken_line","speech_separated","speech")}
-                    if "spoken_line" in shot else shot for shot in seg["shots"]]
-    if mode=="fflf2v":
-        return [(r,dict(role=r,state=p[r],shot=visual_shots[i])) for r,i in (("first_frame",0),("last_frame",-1))]
-    if mode=="keyframe2v":
-        shots={s["unit_id"]:s for s in visual_shots}
-        return [("keyframe",dict(k,shot=shots[k["unit_id"]])) for k in p["keyframes"]]
-    if mode=="grid2v":
-        return [("grid",dict(reading_order=p["reading_order"],panels=p["panels"],shots=visual_shots))]
-    return [("entity",s) for s in p["sources"]]
-
-
-def frame_sources(brief, sources):
-    if "shot" in brief:
-        shots = [brief["shot"]]
-    elif "panels" in brief:
-        units = {p["unit_id"] for p in brief["panels"]}
-        shots = [s for s in brief["shots"] if s["unit_id"] in units]
-    else:
-        return sources
-    if not shots or any("visible_cast" not in s for s in shots):
-        return sources
-    cast = {c["entity_id"] for s in shots for c in s["visible_cast"]}
-    return [r for r in sources if not r.get("character_id") or r["character_id"] in cast]
-
-
 def materials(agent,data,client,iv):
     art=agent._session_artifacts(data)
     images=prior_rows(art["character_design"],("characters","settings","props"))
@@ -648,198 +556,6 @@ def materials(agent,data,client,iv):
 
 # MSVBench stores a whole published shot inside an action unit. In older
 # storyboards the visual description can omit the original quoted line.
-def _bench_speech(source, content, *, legacy=False):
-    narrative = narrative_text(source)
-    # The boundary excludes apostrophes in contractions and quoted terms
-    # inside prose (e.g. "end this 'torment.'").
-    quotes = re.finditer(
-        r"""(?:^|(?<=[,:.!?。！？，：]))\s*(?:"([^"]+)"|“([^”]+)”|'(.+?)'(?!\w)|‘(.+?)’(?!\w))""",
-        narrative,
-    )
-    # Preserve the voice of explicitly attributed inner thoughts, including
-    # subsequent quotes from the same script unit.
-    inner_voice = re.search(r"\b(?:thinks|thought to (?:himself|herself))\b", narrative, re.I)
-    label = "Inner voice" if inner_voice else "Original speech"
-    if legacy:
-        label = "心声" if inner_voice else "原声"
-    lines = []
-    for quote in quotes:
-        words = next(group for group in quote.groups() if group is not None)
-        if words in content:
-            continue
-        lines.append(f"{label}：“{words}”" if legacy else f"{label}: “{words}”")
-    return lines
-
-
-def _performance_lines(shot):
-    lines = []
-    for beat in shot.get("performance_beats", []):
-        cue = f" ({beat['cue']})" if beat.get("cue") else ""
-        lines.append(
-            f"{beat['phase'].capitalize()} of the shot{cue}: {beat['actor']} — {beat['action']} "
-            f"Visible result: {beat['visible_result']}"
-        )
-    if shot.get("performance_hold"):
-        lines.append(f"Deliberate hold: {shot['performance_hold']}")
-    return lines
-
-
-def _shot_text(shot, *, previous=False, wan_audio=False, performance=False):
-    content = shot["content"].strip()
-    if performance:
-        lines = _performance_lines(shot)
-        if lines:
-            content += "\nPerformance:\n" + "\n".join(lines)
-    if not previous and "speech" in shot:
-        lines = [render_speech(item, speaking_verb=wan_audio) for item in shot["speech"]]
-        if wan_audio and lines:
-            return content + "\nAudio only:\n" + "\n".join(lines)
-        return " ".join([content, *lines])
-    source = shot.get("source_text", "").strip()
-    spoken = shot.get("spoken_line")
-    if spoken is None and source.startswith("[MSVBench shot "):
-        if previous:
-            return " ".join([content, *_bench_speech(source, content, legacy=True)])
-        spoken = "\n".join(_bench_speech(source, ""))
-    elif spoken is None and source:
-        from core.agents.storyboard_agent import StoryboardAgent
-        dialogue = StoryboardAgent._dialogue_parts(source)
-        if dialogue:
-            speaker, _, words = dialogue
-            spoken = speaker + "：" + words
-    if not spoken:
-        return content
-    if previous:
-        return content if spoken in content else content + " " + spoken
-    if not shot.get("speech_separated"):
-        content = clean_old_visual(content, spoken)
-    if wan_audio:
-        return content + "\nAudio only:\n" + spoken
-    return " ".join(filter(None,[content, spoken]))
-
-
-def _legacy_shot_text(shot):
-    """Recognize the stored default without overwriting an editor's customized timeline."""
-    if "speech" not in shot:
-        return _shot_text(shot, previous=True)
-    parts = [shot["content"].strip()]
-    for item in shot["speech"]:
-        kind, speaker = item["kind"], item["speaker"]
-        if kind == "thought":
-            label = "心声（画外）" if speaker == "心声" else speaker + "的心声（画外）"
-        elif kind == "narration":
-            label = "旁白（画外）" if speaker in {"画外音", "旁白", "独白"} else speaker + "旁白（画外）"
-        else:
-            label = speaker + "说"
-        direction = item.get("direction")
-        if direction and direction not in {"旁白", "画外音", "心声", "独白"}:
-            label += "（" + direction + "）"
-        parts.append(f"{label}：“{item['text']}”")
-    return " ".join(parts)
-
-
-def timeline(seg, edit=None, *, wan_audio=False, performance=False):
-    # The editor stores its default timeline as plain text, including older formats below.
-    if (wan_audio or performance) and edit and edit == timeline(seg):
-        edit = None
-    lines, previous_default, original_default, legacy_default = [], [], [], []
-    elapsed = 0
-    for shot in seg["shots"]:
-        end = elapsed + shot["duration"]
-        prefix = f"Shot {shot['shot_number']} [{elapsed:g}–{end:g}s] "
-        lines.append(prefix + _shot_text(shot, wan_audio=wan_audio, performance=performance))
-        if edit:
-            old_prefix = f"镜头{shot['shot_number']} [{elapsed:g}–{end:g}s] "
-            previous_default.append(old_prefix + _shot_text(shot, previous=True))
-            legacy_default.append(old_prefix + _legacy_shot_text(shot))
-            source = shot.get("spoken_line", shot.get("source_text", ""))
-            content = shot["content"]
-            if source and source not in content:
-                content = source + "\n" + content
-            original_default.append(old_prefix + content)
-        elapsed = end
-    if edit and edit not in ("\n".join(previous_default), "\n".join(original_default), "\n".join(legacy_default)):
-        return edit
-    return "\n".join(lines)
-
-
-def video_request(seg, rows, data, edit=None):
-    caps=capabilities(data)
-    expected=slots(seg)
-    if len(rows)!=len(expected) or any(r["mode"]!=seg["generation_mode"] or r["role"]!=role or r["brief"]!=brief
-        for r,(role,brief) in zip(rows,expected)):
-        raise ValueError("素材与当前分镜不同，请重新准备本段素材")
-    media=[r["selected"] for r in rows]
-    if not media or any(not p or not Path(p).is_file() for p in media):
-        raise ValueError("缺少已选素材")
-    if len(media)>caps["max_images"] or not caps["min_seconds"]<=seg["total_duration"]<=caps["max_seconds"]:
-        raise ValueError("片段超出当前模型能力")
-    mode=seg["generation_mode"]
-    label="@图片" if "seedance" in caps["model"] else "Image "
-    bindings=[]
-    for i,row in enumerate(rows,1):
-        b=row["brief"]
-        if mode=="keyframe2v":
-            desc=f"Shot {b['shot']['shot_number']}, {b['moment']}, {b['visible_state']}"
-        elif mode=="grid2v":
-            desc=b["reading_order"]+"; "+"; ".join(p["visual_beat"] for p in b["panels"])
-        else:
-            desc=b.get("purpose") or b.get("state")
-        bindings.append(f"{label}{i}: {desc}")
-    wan_audio = caps["model"].startswith("wan3.0")
-    shot_timeline = timeline(seg, edit, wan_audio=wan_audio, performance=mode == "multiref2v")
-    prompt=render("video",mode,bindings="\n".join(bindings),timeline=shot_timeline,
-                  style=project_style(data),continuity=seg.get("continuity_note",""))
-    cast_lines = []
-    for shot in seg["shots"]:
-        if "visible_cast" not in shot:
-            continue
-        names = []
-        for character in shot["visible_cast"]:
-            refs = [f"{label}{i}" for i, row in enumerate(rows, 1) if mode == "multiref2v"
-                    and row["brief"].get("character_id") == character["entity_id"]]
-            names.append(character["name"] + (" (" + ", ".join(refs) + ")" if refs else ""))
-        cast_lines.append(f"Shot {shot['shot_number']}: " + (", ".join(names) or "no named characters"))
-    if cast_lines:
-        prompt += "\n<references>\nVisible named characters by shot. Follow the shot direction for framing and reflections.\n" + "\n".join(cast_lines) + "\n</references>"
-    if not edit and all(shot.get("speech") == [] for shot in seg["shots"]):
-        prompt += "\n<instructions>\nNo dialogue or narration in this segment. Retain the ambient sound indicated by the shots.\n</instructions>"
-    voices = data.get("voice_references") or {}
-    spoken = {item["speaker"].strip().casefold() for shot in seg["shots"] for item in (shot.get("speech") or [])}
-    samples = {}
-    for name, path in voices.items():
-        if name.casefold() in spoken:
-            samples.setdefault(path, []).append(name)
-    extra = {}
-    endpoints = mode == "fflf2v"
-    if samples:
-        import wave
-        if not caps["model"].startswith("wan3.0"):
-            raise ValueError("Voice references require Wan 3.0")
-        seconds = 0.0
-        for index, (path, names) in enumerate(samples.items(), 1):
-            with wave.open(str(path), "rb") as audio:
-                seconds += audio.getnframes() / audio.getframerate()
-            prompt += f"\n<references>\n{', '.join(names)}: match the voice timbre in Audio {index}. Speak only the scripted lines.\n</references>"
-        if seconds > 15 or len(samples) > 5:
-            raise ValueError("The speaking cast in this segment needs at most five WAV samples totaling 15 seconds")
-        extra["reference_audio_paths"] = list(samples)
-    clips = data.get("video_references") or []
-    if clips:
-        extra["reference_video_paths"] = [clip["path"] for clip in clips]
-        for index, clip in enumerate(clips, 1):
-            prompt += f"\n<references>\nVideo {index} reference purpose: {clip['purpose']}\n</references>"
-    if endpoints and (samples or clips):
-        prompt += "\n<instructions>\nUse Image 1 for the opening composition and Image 2 for the closing composition.\n</instructions>"
-        endpoints = False
-    if wan_audio:
-        prompt += "\n" + render("video", "wan3_text_overlays")
-    return prompt,dict(**extra,model=caps["model"],duration=seg["total_duration"],video_ratio=data.get("video_ratio","16:9"),
-                       resolution=data.get("video_resolution","720P"),image_path=media[0] if endpoints else None,
-                       last_image_path=media[1] if endpoints else None,
-                       reference_image_paths=None if endpoints else media)
-
-
 def observe(agent,data,file,duration,question):
     from models.vlm_client import VLM
     times=[round((duration-.15)*i/5,2) for i in range(6)]

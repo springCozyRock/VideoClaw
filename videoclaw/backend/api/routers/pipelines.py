@@ -18,7 +18,7 @@ from config import BASE_DIR
 from models.config_model import get_models_by_type, model_type_capabilities
 from pipelines.api_media import list_api_workflows
 from pipelines.events import task_event_stream
-from pipelines.runner import PIPELINE_REGISTRY, run_pipeline_task
+from pipelines.runner import PIPELINE_ALIASES, PIPELINE_REGISTRY, run_pipeline_task
 from pipelines.storage import create_task, delete_task, list_tasks, load_task
 from pipelines.utils import TEMPLATE_FIELD_DEFAULTS, template_custom_fields, template_media_spec
 
@@ -113,7 +113,7 @@ async def get_pipelines():
         "pipelines": [
             {
                 "id": "standard",
-                "aliases": ["quick_create"],
+                "aliases": [alias for alias, name in PIPELINE_ALIASES.items() if name == "standard"],
                 "name": "Artistic Short Video",
                 "description": "Split narration by periods, generate one image per segment, and assemble either an image-concat short video or dynamic image-to-video clips.",
             },
@@ -260,7 +260,7 @@ async def start_digital_human_pipeline(req: DigitalHumanPipelineRequest, backgro
 
 @router.post("/api/pipelines/{pipeline}/tasks")
 async def start_generic_pipeline(pipeline: str, req: GenericPipelineRequest, background_tasks: BackgroundTasks):
-    normalized = "standard" if pipeline == "quick_create" else pipeline
+    normalized = PIPELINE_ALIASES.get(pipeline, pipeline)
     return _start_task(background_tasks, normalized, req.params)
 
 

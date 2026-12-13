@@ -6,12 +6,14 @@ from .storage import mark_completed, mark_failed, mark_running, update_task
 
 logger = logging.getLogger(__name__)
 
+PIPELINE_ALIASES = {"quick_create": "standard"}
 PIPELINE_REGISTRY = {
     "standard": standard.run,
-    "quick_create": standard.run,
     "action_transfer": action_transfer.run,
     "digital_human": digital_human.run,
 }
+# Older tasks may reach the worker directly with their original pipeline name.
+PIPELINE_REGISTRY.update({alias: PIPELINE_REGISTRY[name] for alias, name in PIPELINE_ALIASES.items()})
 
 
 async def run_pipeline_task(task_id: str, pipeline: str, params: dict) -> None:
