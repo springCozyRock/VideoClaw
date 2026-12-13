@@ -6,6 +6,8 @@
   VideoClaw: AI 创意视频生成员工
 </h1>
 
+**开发入口** · [VideoClaw](videoclaw/README.md) · [LongVideoHarness](longvideoharness/README.md) · [环境与测试](docs/development/README.md) · [研究评测](research/README.md) · [FilmAgent](legacy/FilmAgent/README.md)
+
 <p align="center">
   <b>简体中文</b> | <a href="./README_EN.md">English</a>
 </p>
@@ -363,7 +365,7 @@ cd videoclaw/backend
 uv sync
 
 # 配置后端 YAML
-cp config.yaml.example config.yaml
+test -e config.yaml || cp config.yaml.example config.yaml
 # 编辑 config.yaml 填入 API Key，并确认主流程默认模型
 # 也可以启动前端后在「设置」页面修改
 
@@ -389,7 +391,7 @@ npm start
 
 ```
 帮我克隆git仓库：https://github.com/HITsz-TMG/Video-Claw.git
-然后把Video-Claw中的video-claw文件夹递归复制到.openclaw/workspace/skills目录下，用作AIGC相关的skill
+将仓库中 videoclaw/openclaw 的绝对路径软链接到 ~/.openclaw/workspace/skills/video-claw，项目命令从仓库根目录运行。
 ```
 
 使用时建议指明 "使用 video-claw"：

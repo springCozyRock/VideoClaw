@@ -19,7 +19,7 @@
 # 检查 Python 版本（需要 3.9+）
 python3 --version
 
-# 检查 Node.js 版本（需要 18+）
+# 检查 Node.js 版本（需要 20.9+）
 node --version
 
 # 检查 npm 版本

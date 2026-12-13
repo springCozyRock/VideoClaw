@@ -13,7 +13,7 @@ curl -s http://localhost:8000/api/health && echo "后端运行中" || echo "后�
 
 ```bash
 cd videoclaw/backend
-source venv/bin/activate
+source .venv/bin/activate 2>/dev/null || source venv/bin/activate
 python api_server.py
 ```
 
@@ -39,7 +39,7 @@ sleep 3
 | `command not found: lsof` | lsof 命令不存在 | 使用备用检查方式 `curl http://localhost:8000/api/health` |
 | `后端未运行` | 服务未启动 | 执行启动命令 |
 | `Address already in use` | 端口被占用 | `lsof -ti :8000 \| xargs kill` 或 `pkill -f api_server.py` |
-| `ModuleNotFoundError` | 虚拟环境未激活 | 先执行 `source venv/bin/activate` |
+| `ModuleNotFoundError` | 虚拟环境未激活 | 先执行 `source .venv/bin/activate 2>/dev/null || source venv/bin/activate` |
 | `Connection refused` | 服务未启动或崩溃 | 检查日志 `/tmp/movie-backend.log` |
 
 ## 注意事项

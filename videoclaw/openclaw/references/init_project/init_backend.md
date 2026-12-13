@@ -34,7 +34,7 @@ pip install -r requirements.txt
 
 ```bash
 # 复制配置示例文件
-cp config.yaml.example config.yaml
+test -e config.yaml || cp config.yaml.example config.yaml
 ```
 
 然后编辑 `config.yaml` 文件，或启动前端后通过侧边栏底部「设置」页面填写必要配置：

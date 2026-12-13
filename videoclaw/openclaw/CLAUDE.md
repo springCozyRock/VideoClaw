@@ -6,10 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Video-Claw is an AI video generation system that transforms user ideas into complete videos through 6 stages: Script → Character/Scene Design → Storyboard → Reference Images → Video Generation → Post-production.
 
-This repository (`video-claw/`) is an **OpenClaw Agent Skill** that wraps the actual code project:
-- **video-claw/**: The actual code project containing the backend (Python FastAPI) and frontend (Next.js)
-- **SKILL.md**: Workflow rules for the OpenClaw agent
-- **references/**: API documentation
+Start commands from the repository root. The application lives in videoclaw/backend and videoclaw/frontend. OpenClaw instructions and references live in videoclaw/openclaw.
 
 Both run locally: backend at `http://localhost:8000`, frontend at `http://localhost:3000`.
 
@@ -18,8 +15,7 @@ Both run locally: backend at `http://localhost:8000`, frontend at `http://localh
 ### Backend
 ```bash
 cd videoclaw/backend
-source venv/bin/activate
-python api_server.py
+.venv/bin/python api_server.py
 ```
 
 ### Frontend
@@ -38,9 +34,9 @@ curl http://localhost:8000/api/health
 ## Architecture
 
 ### Backend Core
-- **[orchestrator.py](videoclaw/backend/core/orchestrator.py)**: Workflow engine managing the 6-stage state machine. Controls session state (pending/running/waiting/completed/completed), persists to `videoclaw/backend/code/data/sessions/`, and coordinates agent execution.
+- **[orchestrator.py](../backend/core/orchestrator.py)**: Workflow engine managing the 6-stage state machine. Controls session state (pending/running/waiting/completed/completed), persists to `videoclaw/backend/code/data/sessions/`, and coordinates agent execution.
 
-- **[base_agent.py](videoclaw/backend/core/agents/base_agent.py)**: Abstract base class for all stage agents. Defines `process(input_data, intervention)` interface that returns `{"payload": ..., "requires_intervention": bool, "completed": bool}`.
+- **[base_agent.py](../backend/core/agents/base_agent.py)**: Abstract base class for all stage agents. Defines `process(input_data, intervention)` interface that returns `{"payload": ..., "requires_intervention": bool, "completed": bool}`.
 
 ### 6 Stage Agents
 Each agent handles one workflow stage:

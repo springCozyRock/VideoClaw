@@ -25,28 +25,17 @@ metadata:
 
 ## 项目结构
 
+项目命令以仓库根目录为起点。Skill 通过链接安装时，从 SKILL.md 的真实目录向上两级即可到达仓库根目录。
+
 ```
-video-claw/                    ← OpenClaw 调用的 skill 根目录
-├── video-claw/                    ← 前后端项目代码
-│   ├── backend/                  ← FastAPI 后端（端口 8000）
-│   │   ├── api/                  ← API 路由、Schema 和服务
-│   │   ├── models/               ← 模型注册、能力标签和模型调用客户端
-│   │   ├── pipelines/            ← 一次性短流程 Pipeline
-│   │   └── code/                 ← 数据与生成产物
-│   │       ├── data/tasks/       ← Pipeline 任务元数据：<task_id>.json
-│   │       └── result/
-│   │           ├── image/        ← 主流程图片产物
-│   │           ├── video/        ← 主流程视频产物
-│   │           └── task/         ← Pipeline 产物：<task_id>/
-│   └── frontend/                 ← Next.js 前端（端口 3000）
-├── references/                   ← OpenClaw 调用时的参考文档
-│   ├── init_project/             ← 项目初始化
-│   ├── run_project/              ← 服务启动
-│   ├── workflow/                 ← 六阶段工作流 API
-│   ├── sandbox/                  ← 临时工作台 API
-│   ├── pipelines/                ← 一次性短流程 Pipeline API
-│   └── send_message/             ← 消息发送
-└── SKILL.md                      ← skill 正文
+VideoClaw/
+├── videoclaw/
+│   ├── backend/           # FastAPI，默认 8000
+│   ├── frontend/          # Next.js，默认 3000
+│   └── openclaw/
+│       ├── SKILL.md
+│       └── references/    # 安装、启动、工作流与 Pipeline
+└── longvideoharness/      # 可选的记忆和诊断库
 ```
 
 > **产物存放目录**：`videoclaw/backend/code/result/`
@@ -145,7 +134,7 @@ video-claw/                    ← OpenClaw 调用的 skill 根目录
 
 ```bash
 # 读取 config.yaml 检查配置
-sed -n '1,120p' videoclaw/backend/config.yaml
+test -s videoclaw/backend/config.yaml
 
 # 必需的配置（根据选择的模型）
 # LLM: models.llm.api_key 或 api_providers.deepseek/openai/gemini/dashscope.api_key

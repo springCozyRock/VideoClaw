@@ -6,6 +6,8 @@
   VideoClaw: AI Creative Video Production Agent
 </h1>
 
+**Development** · [VideoClaw](videoclaw/README.md) · [LongVideoHarness](longvideoharness/README.md) · [Setup and tests](docs/development/README.md) · [Benchmarks](research/README.md) · [FilmAgent](legacy/FilmAgent/README.md)
+
 <p align="center">
   <a href="./README.md">简体中文</a> | <b>English</b>
 </p>
@@ -351,7 +353,7 @@ cd videoclaw/backend
 uv sync
 
 # Configure backend YAML
-cp config.yaml.example config.yaml
+test -e config.yaml || cp config.yaml.example config.yaml
 # Edit config.yaml, fill in API keys, and confirm main-workflow default models
 # You can also use the frontend Settings page after startup
 
@@ -377,7 +379,7 @@ Send this message to OpenClaw:
 
 ```text
 Please clone this git repository: https://github.com/HITsz-TMG/Video-Claw.git
-Then recursively copy the video-claw folder inside Video-Claw to .openclaw/workspace/skills and use it as an AIGC-related skill.
+Link the absolute path of videoclaw/openclaw to ~/.openclaw/workspace/skills/video-claw. Run project commands from the checkout root.
 ```
 
 When using it, it is recommended to explicitly say "use video-claw":

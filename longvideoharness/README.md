@@ -1,6 +1,6 @@
 # longvideoharness 0.1.0
 
-面向视频生成 Agent 的制作记忆。Python 3.10+，只依赖标准库。公共包只接收事件和证据。VideoClaw 适配器负责解释原生产物。
+面向视频生成 Agent 的制作记忆。基础记忆库使用 Python 3.10+ 标准库。媒体检查按需使用 Pillow 和 FFmpeg。模型评审、制图和渲染由宿主提供，见 [联合开发说明](../docs/development/README.md)。
 
 ## 代码导航
 
@@ -19,7 +19,7 @@
 
 ## 在 VideoClaw 中启用
 
-将本包安装进启动 VideoClaw backend 的解释器。在启动服务或批处理的同一环境设置环境变量，例如：
+将本包安装进启动 VideoClaw backend 的解释器。在仓库根目录设置环境变量，再从同一终端进入后端启动服务或批处理。
 
 ```sh
 export LONGVIDEOHARNESS_ROOT="$PWD/workspace/experiments/longvideoharness/runs"
