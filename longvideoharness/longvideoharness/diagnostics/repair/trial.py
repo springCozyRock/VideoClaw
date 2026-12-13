@@ -4,9 +4,8 @@ import json
 import secrets
 from pathlib import Path
 
-from core.harness_hooks import TracedClient, capture_repair_receipt
+from longvideoharness.adapters.production import production_host
 from longvideoharness.diagnostics.repair.video_choices import accepted_round, editable, prepare_text, prepare_media, reserve_round
-from core.production_media import usable_video
 from longvideoharness import Harness
 from longvideoharness.adapters.videoclaw import VideoClaw
 from longvideoharness.adaptive import fingerprint
@@ -23,8 +22,6 @@ def compare(store, paths, affected, rules):
 
 
 def run(store,episode,trace,label,data, *, candidate_only=False):
-    from config import project_dashscope_key
-    from models.video_client import VideoClient
     h=store.get(trace)
     if h["kind"]!="diagnostic_hypothesis": raise ValueError("Expected a diagnosis")
     finding = require_episode_finding(store.get(h["inputs"][0])["data"])
@@ -86,14 +83,12 @@ def run(store,episode,trace,label,data, *, candidate_only=False):
             if params is None: raise ValueError("Reference edit failed visual acceptance; original preserved")
             saved=store.record("best3_round_request",key+"-"+label,dict(params=params,prompt=prompt,board=board,
                 strategy=sub,action="repair"),inputs=[command])
-            client=TracedClient(VideoClient(dashscope_api_key=project_dashscope_key()),VideoClaw(store,Path.cwd()),sid,[command])
-            with capture_repair_receipt(lambda _:None):
-                client.generate_video(prompt=prompt,save_path=dest,**params)
-        elif not usable_video(dest):
+            production_host().submit_video(VideoClaw(store, Path.cwd()), sid, command, prompt, dest, params)
+        elif not production_host().usable_video(dest):
             receipt=accepted_round(store,command)
             if not receipt: raise ValueError("Uncertain existing round; no duplicate submission")
-            VideoClient(dashscope_api_key=project_dashscope_key()).Dashscope_client.resume_video(json.loads(receipt["data"])["task_id"],dest)
-        if not saved or not usable_video(dest): raise ValueError("Incomplete candidate")
+            production_host().resume_video(json.loads(receipt["data"])["task_id"],dest)
+        if not saved or not production_host().usable_video(dest): raise ValueError("Incomplete candidate")
         events.append(saved)
         paths[sid][1]=dest
         replacements[sid]=dict(request=saved, media=dest, sha256=filehash(dest))

@@ -1,4 +1,5 @@
 """Admit paid delivery repairs once all selected clips for an episode are known."""
+from longvideoharness.adapters.production import production_host
 from longvideoharness.diagnostics import read_prompt
 from collections import defaultdict
 import fcntl
@@ -318,5 +319,4 @@ def select_film(memory, film, clips, data, *, neighbors=None):
         decisions.append([key,seg,status])
     store.record("film_selection",film,dict(limit=limit,assessments=assessments,decisions=decisions,
         skipped_for_budget=[c["id"] for c in remaining] if used>=limit else []),inputs=[c["film_review"] for c in clips])
-    from core.harness_outer import audit
-    audit(store)
+    production_host().audit(store)

@@ -3,7 +3,8 @@ import base64
 import mimetypes
 from pathlib import Path
 
-from longvideoharness.diagnostics.detection.protocol import MODEL
+from longvideoharness.adapters.production import production_host
+from longvideoharness.diagnostics.detection.protocol import MODEL as MODEL
 
 
 def attachment(path):
@@ -22,23 +23,7 @@ def attachment(path):
 
 
 def judge(prompt, paths, *, json_object=False):
-    from openai import OpenAI, APIStatusError
-    from config import Config, project_dashscope_key
-    from core.production import read_json
-    base = Config.DASHSCOPE_BASE_URL.rstrip("/").removesuffix("/api/v1").removesuffix("/compatible-mode/v1")
-    options = {"response_format":{"type":"json_object"}} if json_object else {}
-    if json_object and "json" not in prompt.lower():
-        prompt += "\nReturn a JSON object."
-    content = [attachment(p) for p in paths] + [{"type": "text", "text": prompt}]
-    try:
-        with OpenAI(api_key=project_dashscope_key(), base_url=base+"/compatible-mode/v1",
-                    timeout=120, max_retries=2) as client:
-            stream = client.chat.completions.create(model=MODEL, messages=[{"role":"user","content":content}],
-                stream=True, modalities=["text"], max_tokens=6000, extra_body={"enable_thinking":False}, **options)
-            answer = "".join(c.choices[0].delta.content or "" for c in stream if c.choices)
-    except APIStatusError as exc:
-        raise RuntimeError(f"DashScope HTTP {exc.status_code}: {exc.code or 'request_failed'}") from None
-    return read_json(answer)
+    return production_host().judge(prompt, paths, json_object=json_object)
 
 
 def judge_object(prompt, paths):

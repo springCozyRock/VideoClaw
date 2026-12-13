@@ -3,7 +3,7 @@ import json
 import re
 from pathlib import Path
 
-from core.production_media import allowed_reference
+from longvideoharness.adapters.production import production_host
 from longvideoharness.adaptive import applies_to_segment, assessment, candidate_version, fingerprint
 from longvideoharness.cue_ahead import cue, ready_value, ready_version
 from longvideoharness.diagnostics import read_prompt
@@ -14,13 +14,12 @@ PAIR = read_prompt("repair", "cues_pair")
 
 
 def forecast(memory, segments, art, data):
-    from core.harness_hooks import anticipate
     settings = sorted(a["id"] for a in art.get("character_design",{}).get("settings",[]))
     scope = [[s["segment_id"],s["scene_id"],s["generation_mode"],
               [b["look_id"] for b in s["visual_plan"]["sources"]],
               [[u["unit_id"],u.get("source_text",""),u.get("content","")] for u in s["shots"]]] for s in segments]
     def prepare(_):
-        notes = anticipate(memory,segments,art,data)
+        notes = production_host().anticipate(memory,segments,art,data)
         return dict(notes=[[scene,look,seq] for (scene,look),seq in notes.items()])
     return cue(memory.store,"forecast",["visual-scope-v2",MODEL,settings,scope,fingerprint(art["script_generation"])],prepare)
 
@@ -52,7 +51,7 @@ def reference_tickets(memory, seg, rows, art, notes, data):
             continue
         def check(key, versions=tuple(candidates), note=note, look=look, quote=quote):
             store = memory.store
-            versions=[v for v in versions if not data.get("non_graphic") or allowed_reference(store.get(v)["data"]["path"],data)]
+            versions=[v for v in versions if not data.get("non_graphic") or production_host().allowed_reference(store.get(v)["data"]["path"],data)]
             if not versions: return dict(status="unresolved",checks=[])
             checks = []
             def inspect(p,q):
@@ -66,7 +65,6 @@ def reference_tickets(memory, seg, rows, art, notes, data):
                 return dict(status="unresolved",checks=checks)
             if data.get("_film_dispatch"):
                 return dict(status="deferred_to_film",checks=checks)
-            from longvideoharness.diagnostics.repair.executor import ProductionServices
             edit = dict(source=versions[0],requirement=quote,
                         prompt="Edit only the furnishing specified by this source: "+quote+
                         ". Reconstruct the functional body and contact surfaces of that object using the specified material. "
@@ -85,10 +83,10 @@ def reference_tickets(memory, seg, rows, art, notes, data):
                 old = store.latest("cue_image_edit",round_key)
                 command = store.record("cue_image_edit",round_key,proposal,inputs=checks)
                 job = dict(key=round_key,data=dict(settings=data))
-                path = ProductionServices(memory).generate_reference(job,proposal,resume=bool(old))
+                path = production_host().reference_service(memory).generate_reference(job,proposal,resume=bool(old))
                 if not path:
                     break
-                if data.get("non_graphic") and not allowed_reference(path,data):
+                if data.get("non_graphic") and not production_host().allowed_reference(path,data):
                     feedback = "Previous candidate did not meet the production content requirement."
                     continue
                 version = candidate_version(store,memory.media_root,look,path)
@@ -138,7 +136,7 @@ def baseline_rows(memory, seg, rows, art, data):
         asset=assets.get(binding["look_id"],{})
         paths=dict.fromkeys([row.get("selected"),*row.get("versions",[]),asset.get("selected"),*asset.get("versions",[])])
         path=next((p for p in paths if p and Path(memory.media(p)).is_file()
-                   and (not data.get("non_graphic") or allowed_reference(p,data))),None)
+                   and (not data.get("non_graphic") or production_host().allowed_reference(p,data))),None)
         if not path: raise ValueError("No usable reference for "+binding["look_id"])
         ordered.append(dict(row,selected=path))
     if remaining: raise ValueError("Unexpected Adaptive material slot")
@@ -161,7 +159,7 @@ def select_available(memory, seg, rows, notes, data, tickets):
         result = event["data"] if event else {}
         eligible = [p for p in dict.fromkeys([result.get("path"),row.get("selected"),*row.get("versions",[])])
                     if p and Path(memory.media(p)).is_file()]
-        path = next((p for p in eligible if not data.get("non_graphic") or allowed_reference(p,data)),None)
+        path = next((p for p in eligible if not data.get("non_graphic") or production_host().allowed_reference(p,data)),None)
         if not path: raise ValueError("No usable reference for "+look)
         version = candidate_version(store,memory.media_root,look,path)
         note = notes.get((seg["scene_id"],look))
@@ -175,7 +173,7 @@ def select_available(memory, seg, rows, notes, data, tickets):
                     continue
                 ref=store.get(learned["candidate"])["data"]
                 if ref["path"] in eligible and candidate_version(store,memory.media_root,look,ref["path"])==learned["candidate"]:
-                    if not data.get("non_graphic") or allowed_reference(ref["path"],data):
+                    if not data.get("non_graphic") or production_host().allowed_reference(ref["path"],data):
                         version,path=learned["candidate"],ref["path"]
                         break
         inputs = [board,version]

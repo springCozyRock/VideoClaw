@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 
+from longvideoharness.adapters.production import production_host
 from longvideoharness.adaptive import fingerprint
 from longvideoharness.cue_ahead import cue
 from longvideoharness.diagnostics.detection.native import filehash
@@ -37,10 +38,6 @@ def schedule_video_choices(memory, seg, clip, version, ticket, data, *, approved
             failures[approved["target"]["id"]]=dict(observation=boundary["finding"]["reason"])
         targets=[t for t in observed["targets"] if t["id"] in failures]
         if not targets: return dict(selected=baseline)
-        from config import project_dashscope_key
-        from core.harness_hooks import TracedClient, capture_repair_receipt
-        from core.production_media import usable_video
-        from models.video_client import VideoClient
         paths=[baseline]
         winner=baseline
         feedback=[failures[t["id"]]["observation"] for t in targets]
@@ -86,20 +83,17 @@ def schedule_video_choices(memory, seg, clip, version, ticket, data, *, approved
                     if params is None: break
                 if store.latest("best3_assembly",key): break
                 store.record("best3_round_request",rid,dict(prompt=prompt,params=params,action=action,board=candidate_board,strategy=strategy),inputs=[command])
-                client=TracedClient(VideoClient(dashscope_api_key=project_dashscope_key()),memory,seg["segment_id"],[command])
-                with capture_repair_receipt(lambda _:None):
-                    client.generate_video(prompt=prompt,save_path=path,**params)
+                production_host().submit_video(memory, seg["segment_id"], command, prompt, path, params)
             else:
                 saved=store.latest("best3_round_request",rid)
                 request=store.get(saved or command)["data"]
                 prompt=request["prompt"]
                 params=request.get("params") or native["params"]
-                if not usable_video(path):
+                if not production_host().usable_video(path):
                     receipt=api.accepted_round(store,command)
                     if receipt:
-                        client=VideoClient(dashscope_api_key=project_dashscope_key())
-                        client.Dashscope_client.resume_video(json.loads(receipt["data"])["task_id"],path)
-            if not usable_video(path): break  # an uncertain paid attempt is never submitted twice
+                        production_host().resume_video(json.loads(receipt["data"])["task_id"],path)
+            if not production_host().usable_video(path): break  # an uncertain paid attempt is never submitted twice
             stored=store.latest("best3_video_candidate",rid)
             if stored is None:
                 record=dict(native,storyboard_candidate=candidate_board,params=params,submitted_prompt=prompt,original_prompt=prompt,rewrite=None)

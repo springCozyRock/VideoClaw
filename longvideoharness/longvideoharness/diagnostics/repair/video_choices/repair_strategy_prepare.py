@@ -4,6 +4,7 @@ import re
 from copy import deepcopy
 from pathlib import Path
 
+from longvideoharness.adapters.production import production_host
 from longvideoharness.adaptive import fingerprint
 from longvideoharness.diagnostics import read_prompt
 from longvideoharness.diagnostics.detection.native import filehash
@@ -123,7 +124,6 @@ def live_strategy(memory,seg,native,review,observed,target,*,boundary_rows=()):
 
 
 def original_request(store,version,native):
-    from core.harness_hooks import media_snapshot
     from longvideoharness.learning import submitted_request
     try:
         rid=submitted_request(store,version)
@@ -137,7 +137,7 @@ def original_request(store,version,native):
     if not prompt or params.get("seed") not in (None,-1): return None
     snapshot=store.latest("submitted_media_snapshot",str(rid))
     try:
-        current=media_snapshot(params)
+        current=production_host().media_snapshot(params)
     except OSError:
         return None
     if current is None or (current or snapshot) and (
@@ -200,20 +200,17 @@ def prepare_media(store,command,native,strategy,data,path):
 def revised_reference(store,command,native,strategy,data,path):
     from longvideoharness.diagnostics.repair import video_choices as api
     """Only the fresh reservation may launch this edit. The edited attachment is verified before video submission."""
-    from models.image_client import ImageClient
-    from core.production_media import allowed_reference
-    from config import project_dashscope_key
     index=int(strategy["target"]["field"].split("[")[1][:-1])
     original=native["params"]["reference_image_paths"][index]
     folder=Path(path).with_suffix(".refs")/str(index)
     folder.mkdir(parents=True,exist_ok=True)
     change=strategy["change"]
-    result=ImageClient(dashscope_api_key=project_dashscope_key()).generate_image(
+    result=production_host().generate_image(
         prompt="Edit the requested property. Preserve other visible content. "+encode(
             dict(change=change,preserve=strategy["fixed"])),image_paths=[original],model=data["image_it2i_model"],
         save_dir=str(folder),session_id=data.get("session_id"),video_ratio=data.get("video_ratio","16:9"))
     if not result or not Path(result[0]).is_file(): return None
-    if data.get("non_graphic") and not allowed_reference(result[0],data): return None
+    if data.get("non_graphic") and not production_host().allowed_reference(result[0],data): return None
     verdict=api.judge(read_prompt("repair", "video_choices_revised_reference_request", context=encode(dict(change=change,fixed=strategy["fixed"]))),[original,result[0]])
     accepted=verdict.get("improved") is True and verdict.get("preserved") is True and bool(verdict.get("reason"))
     store.record("best3_reference_edit",f"{command}/{index}",dict(original=original,candidate=result[0],
