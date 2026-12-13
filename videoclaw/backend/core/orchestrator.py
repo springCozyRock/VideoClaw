@@ -4,7 +4,6 @@
 管理六阶段状态机，协调各智能体执行，支持用户在任意阶段介入
 """
 
-import json
 import logging
 import os
 import re
@@ -14,7 +13,6 @@ import time
 import copy
 import asyncio
 from datetime import datetime
-from enum import Enum
 from typing import Any, Callable, Dict, List, Optional, Set
 
 from core.agents import (
@@ -26,121 +24,24 @@ from core.agents import (
     VideoEditorAgent,
 )
 
-logger = logging.getLogger(__name__)
-
-
-class WorkflowStage(str, Enum):
-    """工作流阶段"""
-    INIT = "init"
-    SCRIPT_GENERATION = "script_generation"
-    CHARACTER_DESIGN = "character_design"
-    STORYBOARD = "storyboard"
-    REFERENCE_GENERATION = "reference_generation"
-    VIDEO_GENERATION = "video_generation"
-    POST_PRODUCTION = "post_production"
-    COMPLETED = "completed"
-
-
-STAGE_ORDER = [
-    WorkflowStage.SCRIPT_GENERATION,
-    WorkflowStage.CHARACTER_DESIGN,
-    WorkflowStage.STORYBOARD,
-    WorkflowStage.REFERENCE_GENERATION,
-    WorkflowStage.VIDEO_GENERATION,
-    WorkflowStage.POST_PRODUCTION,
-]
-
-SESSION_META_KEYS = (
-    "idea",
-    "user_textbox_input",
-    "episode_target_duration_s",
-    "reference_files",
-    "voice_references",
-    "video_references",
-    "style",
-    "video_ratio",
-    "video_resolution",
-    "expand_idea",
-    "llm_model",
-    "vlm_model",
-    "image_t2i_model",
-    "image_it2i_model",
-    "video_model",
-    "video_first_frame_model",
-    "video_start_end_model",
-    "video_reference_model",
-    "video_generation_mode",
-    "video_style",
-    "enable_concurrency",
-    "web_search",
-    "episodes",
+from core.workflow import session_store
+from core.workflow.state import (
+    SESSION_META_KEYS as SESSION_META_KEYS,
+    STAGE_ORDER,
+    WorkflowStage,
+    WorkflowState,
+    _extract_session_meta as _extract_session_meta,
+    _normalize_meta_value as _normalize_meta_value,
 )
+from project_paths import BACKEND
 
-
-def _normalize_meta_value(value: Any) -> Any:
-    if isinstance(value, str):
-        lower = value.lower()
-        if lower == "true":
-            return True
-        if lower == "false":
-            return False
-    return value
-
-
-def _extract_session_meta(data: Dict[str, Any]) -> Dict[str, Any]:
-    """Restore session-level generation params from nested or legacy flat storage."""
-    meta: Dict[str, Any] = {}
-    nested_meta = data.get("meta")
-    if isinstance(nested_meta, dict):
-        meta.update({k: _normalize_meta_value(v) for k, v in nested_meta.items() if v is not None})
-    # Legacy session compatibility: old session JSON stored these fields at the root instead of under meta.
-    for key in SESSION_META_KEYS:
-        if key not in meta and key in data and data[key] is not None:
-            meta[key] = _normalize_meta_value(data[key])
-    return meta
-
-
-class WorkflowState:
-    """工作流状态"""
-
-    # 阶段状态说明：
-    # - pending: 阶段还没有产物，也没有在运行
-    # - running: 阶段正在执行
-    # - waiting: 阶段已产出内容，但需要用户介入（如选择角色、选择图片等）
-    # - completed: 阶段已完成，可进入下一阶段
-    # - stopped: 阶段被用户手动停止
-    # - error: 阶段执行中遇到错误
-
-    def __init__(self, session_id: str):
-        self.session_id = session_id
-        self.current_stage: WorkflowStage = WorkflowStage.INIT
-        self.status: Dict[str, str] = {
-            stage.value: "pending" for stage in WorkflowStage if stage != WorkflowStage.INIT and stage != WorkflowStage.COMPLETED
-        }
-        self.artifacts: Dict[str, Any] = {}
-        self.error: Optional[str] = None
-        self.started_at: Optional[datetime] = None
-        self.updated_at: datetime = datetime.now()
-        self.meta: Dict[str, Any] = {}
-        self.stage_progress: Dict[str, Dict[str, Any]] = {}
-
-    def to_dict(self) -> Dict:
-        return {
-            "session_id": self.session_id,
-            "current_stage": self.current_stage.value,
-            "status": copy.deepcopy(self.status),
-            "error": self.error,
-            "artifacts": copy.deepcopy(self.artifacts),
-            "meta": copy.deepcopy(self.meta),
-            "stage_progress": copy.deepcopy(self.stage_progress),
-            "updated_at": self.updated_at,
-        }
+logger = logging.getLogger(__name__)
 
 
 class WorkflowEngine:
     """工作流引擎 - 管理六阶段状态机"""
 
-    def __init__(self):
+    def __init__(self, session_dir=None):
         self.agent_factories = {
             WorkflowStage.SCRIPT_GENERATION: ScriptWriterAgent,
             WorkflowStage.CHARACTER_DESIGN: CharacterDesignerAgent,
@@ -154,9 +55,7 @@ class WorkflowEngine:
         self._active_sessions: Set[str] = set()
         self._background_tasks: Set[Any] = set()
         self._state_lock = threading.RLock()
-        self._session_dir = os.path.join(
-            os.path.dirname(os.path.abspath(__file__)), '..', 'code', 'data', 'sessions'
-        )
+        self._session_dir = os.fspath(session_dir or BACKEND / "code" / "data" / "sessions")
         os.makedirs(self._session_dir, exist_ok=True)
         self._load_sessions_from_disk()
 
@@ -172,51 +71,11 @@ class WorkflowEngine:
 
     def get_state(self, session_id: str) -> Optional[WorkflowState]:
         with self._state_lock:
-            # 先从内存中获取
-            if session_id in self.sessions:
-                return self.sessions[session_id]
-
-            # 内存中没有，从磁盘加载
-            path = os.path.join(self._session_dir, f"{session_id}.json")
-            if os.path.exists(path):
-                try:
-                    with open(path, 'r', encoding='utf-8') as f:
-                        data = json.load(f)
-
-                    # 从磁盘数据恢复 WorkflowState
-                    state = WorkflowState(session_id=session_id)
-                    
-                    stage_str = data.get('current_stage')
-                    state.current_stage = WorkflowStage(stage_str) if stage_str else WorkflowStage.INIT
-                    
-                    loaded_status = data.get('status')
-                    if isinstance(loaded_status, str):
-                        stages_completed = data.get('stages_completed', [])
-                        for stage in WorkflowStage:
-                            if stage != WorkflowStage.INIT and stage != WorkflowStage.COMPLETED:
-                                if stage.value in stages_completed:
-                                    state.status[stage.value] = "completed"
-                                elif stage.value == state.current_stage.value:
-                                    state.status[stage.value] = loaded_status
-                                else:
-                                    state.status[stage.value] = "pending"
-                    elif isinstance(loaded_status, dict):
-                        state.status = loaded_status
-
-                    state.artifacts = data.get('artifacts', {})
-                    state.stage_progress = data.get('stage_progress', {})
-                    state.meta = _extract_session_meta(data)
-                    state.updated_at = data.get('updated_at', 0)
-
-                    # 缓存到内存
+            if session_id not in self.sessions:
+                state = session_store.read(self._session_dir, session_id)
+                if state is not None:
                     self.sessions[session_id] = state
-                    return state
-                except json.JSONDecodeError as e:
-                    logger.warning(f"Session file {session_id} is corrupted, ignoring: {e}")
-                except Exception as e:
-                    logger.warning(f"Failed to load session {session_id} from disk: {e}")
-
-        return None
+            return self.sessions.get(session_id)
 
     def get_stop_event(self, session_id: str) -> threading.Event:
         with self._state_lock:
@@ -1387,115 +1246,12 @@ class WorkflowEngine:
     # ──────────── 会话持久化 ────────────
 
     def save_session_to_disk(self, session_id: str, meta: Dict = None):
-        """保存 / 更新会话到磁盘（原子写入）"""
-        import tempfile
-        import shutil
-
         with self._state_lock:
-            path = os.path.join(self._session_dir, f"{session_id}.json")
-            data: Dict[str, Any] = {}
-            state = self.sessions.get(session_id)
-            
-            # 1. 准备基础数据
-            if os.path.exists(path):
-                try:
-                    with open(path, 'r', encoding='utf-8') as f:
-                        data = json.load(f)
-                except (json.JSONDecodeError, Exception):
-                    pass
-
-            data["session_id"] = session_id
-            if meta:
-                normalized_meta = {k: _normalize_meta_value(v) for k, v in meta.items() if v is not None}
-                if state:
-                    state.meta.update(normalized_meta)
-            if "created_at" not in data:
-                data["created_at"] = time.time()
-
-            # Legacy session compatibility: clean root-level generation fields left by old session JSON.
-            for key in SESSION_META_KEYS:
-                data.pop(key, None)
-            
-            # 2. 将内存中的最新 state 合并到 data 中
-            if state:
-                data["current_stage"] = state.current_stage.value
-                data["status"] = state.status
-                # 这里的 state.artifacts 应该是已经经过 _sync_artifacts_cross_stages 处理的最新的内存对象
-                data["artifacts"] = state.artifacts
-                data["stage_progress"] = state.stage_progress
-                data["error"] = state.error
-                data["updated_at"] = state.updated_at.timestamp() if isinstance(state.updated_at, datetime) else time.time()
-                
-                # 保存元数据：meta 是唯一的会话级生成参数存储位置。
-                if state.meta:
-                    data["meta"] = copy.deepcopy(state.meta)
-                else:
-                    data.pop("meta", None)
-            else:
-                data["updated_at"] = time.time()
-
-            # 3. 原子写入：先写临时文件，再重命名
-            dir_path = os.path.dirname(path)
-            fd, tmp_path = tempfile.mkstemp(dir=dir_path, suffix='.json')
-            try:
-                with os.fdopen(fd, 'w', encoding='utf-8') as f:
-                    json.dump(data, f, ensure_ascii=False, indent=2)
-                shutil.move(tmp_path, path)
-                logger.info(f"[Orchestrator] Session {session_id} saved successfully.")
-            except Exception as e:
-                if os.path.exists(tmp_path):
-                    os.remove(tmp_path)
-                logger.error(f"[Orchestrator] Failed to save session {session_id}: {e}")
-                raise
+            session_store.save(self._session_dir, session_id, self.sessions.get(session_id), meta)
 
     def _load_sessions_from_disk(self):
-        """启动时从磁盘加载所有已保存的会话"""
-        if not os.path.exists(self._session_dir):
-            return
-        for filename in os.listdir(self._session_dir):
-            if not filename.endswith('.json'):
-                continue
-            try:
-                fpath = os.path.join(self._session_dir, filename)
-                with open(fpath, 'r', encoding='utf-8') as f:
-                    data = json.load(f)
-                sid = data["session_id"]
-                state = WorkflowState(sid)
-                try:
-                    state.current_stage = WorkflowStage(data.get("current_stage", "init"))
-                except ValueError:
-                    state.current_stage = WorkflowStage.INIT
-                
-                # 旧版本兼容：状态名称转换及迁移
-                old_status = data.get("status", "pending")
-                if isinstance(old_status, str):
-                    if old_status == "waiting_intervention":
-                        old_status = "waiting"
-                    elif old_status == "completed":
-                        old_status = "completed"
-                    
-                    stages_completed = data.get("stages_completed", [])
-                    for stage in WorkflowStage:
-                        if stage != WorkflowStage.INIT and stage != WorkflowStage.COMPLETED:
-                            if stage.value in stages_completed:
-                                state.status[stage.value] = "completed"
-                            elif stage.value == state.current_stage.value:
-                                state.status[stage.value] = old_status
-                            else:
-                                state.status[stage.value] = "pending"
-                elif isinstance(old_status, dict):
-                    state.status = old_status
-
-                state.artifacts = data.get("artifacts", {})
-                state.stage_progress = data.get("stage_progress", {})
-                state.error = data.get("error")
-                state.updated_at = data.get("updated_at", 0)
-                state.meta = _extract_session_meta(data)
-                self.sessions[sid] = state
-            except json.JSONDecodeError:
-                logger.warning(f"Skipping corrupted session file: {filename}")
-            except Exception as e:
-                logger.warning(f"Failed to load session {filename}: {e}")
+        with self._state_lock:
+            self.sessions.update(session_store.load_all(self._session_dir))
 
     def delete_session(self, session_id: str) -> bool:
         """删除指定会话（内存 + 磁盘 + 结果文件）"""
