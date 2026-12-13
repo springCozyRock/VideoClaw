@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="video-claw-pics/banner.png" width="100%" />
+  <img src="docs/assets/videoclaw/banner.png" width="100%" />
 </p>
 
 <h1 align="center">
@@ -51,7 +51,7 @@
 # 📖 项目介绍
 
 <p align="center">
-  <img src="video-claw-pics/workflow_zh.png" width="100%" />
+  <img src="docs/assets/videoclaw/workflow_zh.png" width="100%" />
 </p>
 
 VideoClaw 是一个面向创意视频生产的 AI 导演系统。**你只需要给出一句想法、一个故事梗概，甚至一个模糊概念，系统就会把它拆解为可执行的影视工作流，持续产出可查看、可确认、可修改、可交付的中间资产，最终生成完整成片**。
@@ -67,13 +67,13 @@ VideoClaw 是一个面向创意视频生产的 AI 导演系统。**你只需要�
 
 | 阶段          | 示意图                                                               | 说明                                                                                                                                                     |
 | ------------- | -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 首页          | <img src="video-claw-pics/workflow_demo/homepage.png" width="800" /> | 展示系统概览，支持查看历史项目、创建新项目以及全局配置（API Key 和默认模型设置），是创作流程的起点。                                                     |
-| 剧本策划      | <img src="video-claw-pics/workflow_demo/stage-1.png" width="800" />  | 输入创意标题与项目梗概，系统自动生成结构化的多场次剧本（包含旁白与对话），并支持对后续剧情的智能续写。                                                   |
-| 角色/场景设计 | <img src="video-claw-pics/workflow_demo/stage-2.png" width="800" />  | 基于剧本自动提取角色与场景的核心特征，生成风格统一的参考原画，作为后续分镜生成的视觉基础。                                                               |
-| 分镜规划      | <img src="video-claw-pics/workflow_demo/stage-3.png" width="800" />  | 将每一场剧本拆解为连续的视觉分镜，详细制定镜头视角、动作描述及参考内容，确保叙事连贯性。                                                         |
-| 参考图生成    | <img src="video-claw-pics/workflow_demo/stage-4.png" width="800" />  | 为每个分镜场次生成高质量、高精度的参考底图，控制光影细节与画面构图，作为视频生成的关键视觉基准。                                                     |
-| 视频生成      | <img src="video-claw-pics/workflow_demo/stage-5.png" width="800" />  | 调用主流高性能视频生成模型（如 Wan、Kling 等）将分镜图转化为动态片段，支持首帧生视频、首尾帧生视频、参考图生视频三种方式。                                                   |
-| 后期剪辑      | <img src="video-claw-pics/workflow_demo/stage-6.png" width="800" />  | 聚合所有生成的视频片段，最终一键导出可供发布的成片视频。                                                      |
+| 首页          | <img src="docs/assets/videoclaw/workflow_demo/homepage.png" width="800" /> | 展示系统概览，支持查看历史项目、创建新项目以及全局配置（API Key 和默认模型设置），是创作流程的起点。                                                     |
+| 剧本策划      | <img src="docs/assets/videoclaw/workflow_demo/stage-1.png" width="800" />  | 输入创意标题与项目梗概，系统自动生成结构化的多场次剧本（包含旁白与对话），并支持对后续剧情的智能续写。                                                   |
+| 角色/场景设计 | <img src="docs/assets/videoclaw/workflow_demo/stage-2.png" width="800" />  | 基于剧本自动提取角色与场景的核心特征，生成风格统一的参考原画，作为后续分镜生成的视觉基础。                                                               |
+| 分镜规划      | <img src="docs/assets/videoclaw/workflow_demo/stage-3.png" width="800" />  | 将每一场剧本拆解为连续的视觉分镜，详细制定镜头视角、动作描述及参考内容，确保叙事连贯性。                                                         |
+| 参考图生成    | <img src="docs/assets/videoclaw/workflow_demo/stage-4.png" width="800" />  | 为每个分镜场次生成高质量、高精度的参考底图，控制光影细节与画面构图，作为视频生成的关键视觉基准。                                                     |
+| 视频生成      | <img src="docs/assets/videoclaw/workflow_demo/stage-5.png" width="800" />  | 调用主流高性能视频生成模型（如 Wan、Kling 等）将分镜图转化为动态片段，支持首帧生视频、首尾帧生视频、参考图生视频三种方式。                                                   |
+| 后期剪辑      | <img src="docs/assets/videoclaw/workflow_demo/stage-6.png" width="800" />  | 聚合所有生成的视频片段，最终一键导出可供发布的成片视频。                                                      |
 
 </details>
 
@@ -218,7 +218,7 @@ VideoClaw 是一个面向创意视频生产的 AI 导演系统。**你只需要�
 
 |                                                      |                                                      |                                                      |                                                      |
 | :---------------------------------------------------: | :---------------------------------------------------: | :---------------------------------------------------: | :---------------------------------------------------: |
-| ![WeChat 1](video-claw-pics/wechat_demo/wechat_1.jpg) | ![WeChat 2](video-claw-pics/wechat_demo/wechat_2.jpg) | ![WeChat 3](video-claw-pics/wechat_demo/wechat_3.jpg) | ![WeChat 4](video-claw-pics/wechat_demo/wechat_4.jpg) |
+| ![WeChat 1](docs/assets/videoclaw/wechat_demo/wechat_1.jpg) | ![WeChat 2](docs/assets/videoclaw/wechat_demo/wechat_2.jpg) | ![WeChat 3](docs/assets/videoclaw/wechat_demo/wechat_3.jpg) | ![WeChat 4](docs/assets/videoclaw/wechat_demo/wechat_4.jpg) |
 
 </div>
 </details>
@@ -233,7 +233,7 @@ VideoClaw 是一个面向创意视频生产的 AI 导演系统。**你只需要�
 
 |                                                      |                                                      |                                                      |                                                      |
 | :---------------------------------------------------: | :---------------------------------------------------: | :---------------------------------------------------: | :---------------------------------------------------: |
-| ![Feishu 1](video-claw-pics/feishu_demo/feishu_1.jpg) | ![Feishu 2](video-claw-pics/feishu_demo/feishu_2.jpg) | ![Feishu 3](video-claw-pics/feishu_demo/feishu_3.jpg) | ![Feishu 4](video-claw-pics/feishu_demo/feishu_4.jpg) |
+| ![Feishu 1](docs/assets/videoclaw/feishu_demo/feishu_1.jpg) | ![Feishu 2](docs/assets/videoclaw/feishu_demo/feishu_2.jpg) | ![Feishu 3](docs/assets/videoclaw/feishu_demo/feishu_3.jpg) | ![Feishu 4](docs/assets/videoclaw/feishu_demo/feishu_4.jpg) |
 
 </div>
 </details>
@@ -246,9 +246,9 @@ VideoClaw 是一个面向创意视频生产的 AI 导演系统。**你只需要�
 
 | Pipeline   | 示意图                                                                            | 前端入口             | 说明                                                                                                                                                                                                   |
 | ---------- | --------------------------------------------------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 文艺短视频 | <img src="video-claw-pics/pipeline_demo/standard.png" width="600" />        | 侧边栏「文艺短视频」 | 支持「图片拼接 / 动态视频」和「创作灵感 / 完整文案」两组模式。系统按句号切分旁白，为每个片段生成配图与语音；图片拼接模式合成图文短视频，动态视频模式继续调用图生视频模型生成片段；可选添加标题和字幕。 |
-| 动作迁移   | <img src="video-claw-pics/pipeline_demo/action_transfer.png" width="600" /> | 侧边栏「动作迁移」   | 输入参考图片、动作视频和提示词，调用支持动作迁移能力的视频模型生成结果视频。                                                                                                                           |
-| 数字人口播 | <img src="video-claw-pics/pipeline_demo/digital_human.png" width="600" />   | 侧边栏「数字人口播」 | 输入人物图和口播文案，生成分句语音与数字人视频片段；多片段生成时会使用上一段尾帧衔接下一段，并用生成语音替换最终视频音轨。                                                                             |
+| 文艺短视频 | <img src="docs/assets/videoclaw/pipeline_demo/standard.png" width="600" />        | 侧边栏「文艺短视频」 | 支持「图片拼接 / 动态视频」和「创作灵感 / 完整文案」两组模式。系统按句号切分旁白，为每个片段生成配图与语音；图片拼接模式合成图文短视频，动态视频模式继续调用图生视频模型生成片段；可选添加标题和字幕。 |
+| 动作迁移   | <img src="docs/assets/videoclaw/pipeline_demo/action_transfer.png" width="600" /> | 侧边栏「动作迁移」   | 输入参考图片、动作视频和提示词，调用支持动作迁移能力的视频模型生成结果视频。                                                                                                                           |
+| 数字人口播 | <img src="docs/assets/videoclaw/pipeline_demo/digital_human.png" width="600" />   | 侧边栏「数字人口播」 | 输入人物图和口播文案，生成分句语音与数字人视频片段；多片段生成时会使用上一段尾帧衔接下一段，并用生成语音替换最终视频音轨。                                                                             |
 
 </details>
 
@@ -306,12 +306,12 @@ git clone https://github.com/HITsz-TMG/VideoClaw.git
 cd VideoClaw
 
 # 2. 进入应用目录并执行安装脚本
-cd video-claw/video-claw
+cd videoclaw
 chmod +x install.sh
 ./install.sh
 
 # 3. 返回项目根目录
-cd ../..
+cd ..
 ```
 
 **Windows 安装**：
@@ -322,22 +322,22 @@ git clone https://github.com/HITsz-TMG/VideoClaw.git
 cd VideoClaw
 
 # 2. 进入应用目录并执行安装脚本
-cd video-claw\video-claw
+cd videoclaw
 install.bat
 
 # 3. 返回项目根目录
-cd ../..
+cd ..
 ```
 
 安装脚本会检查 Python、Node.js、npm 和 ffmpeg，安装后端与前端依赖，复制 `backend/config.yaml.example` 为 `backend/config.yaml`，并执行前端构建。安装完成后，先在 `backend/config.yaml` 中填入模型服务 API Key，并确认 `models` 中的主流程默认模型；也可以启动前端后通过侧边栏底部「设置」页面修改这些配置。配置完成后启动服务：
 
 ```bash
 # 启动后端
-cd video-claw/video-claw/backend
+cd videoclaw/backend
 uv run python api_server.py
 
 # 新终端启动前端
-cd video-claw/video-claw/frontend
+cd videoclaw/frontend
 npm start
 ```
 
@@ -357,7 +357,7 @@ git clone https://github.com/HITsz-TMG/Video-Claw.git
 cd Video-Claw
 
 # 2. 配置并启动后端
-cd video-claw/video-claw/backend
+cd videoclaw/backend
 
 # 安装后端依赖
 uv sync
@@ -374,7 +374,7 @@ uv run python api_server.py
 
 ```bash
 # 3. 配置并启动前端（新终端）
-cd video-claw/video-claw/frontend
+cd videoclaw/frontend
 npm install
 npm run build
 npm start
@@ -424,12 +424,12 @@ clawhub install video-claw
 ## 环境要求
 
 - **Python**: 3.9+
-- **Node.js**: 18+
+- **Node.js**: 20.9+
 - **npm**: 9+
 
 ## 后端配置
 
-后端配置统一保存在 `video-claw/backend/config.yaml`，采用小写、层级化 YAML 结构。可直接编辑该文件，也可以在前端侧边栏底部进入「设置」页面修改。
+后端配置统一保存在 `videoclaw/backend/config.yaml`，采用小写、层级化 YAML 结构。可直接编辑该文件，也可以在前端侧边栏底部进入「设置」页面修改。
 
 - `api_providers` 保存各模型服务平台的密钥、接口地址和代理开关。
 - `models` 保存**主流程**首页使用的默认模型。前端创建项目时会先读取这些默认值，再把具体模型参数传给后端；后端不会再为主流程自动兜底选择模型，缺少模型参数会直接报错。
@@ -525,13 +525,13 @@ generation:
 |  **图生图**  | wan2.7-image, wan2.7-image-pro, doubao-seedream-5.0/4.5/4.0, gpt-image-2                                                                                                    |
 | **视频生成** | 首帧生视频：wan2.7-i2v, wan2.6-i2v-flash, doubao-seedance-2.0 (Normal/Fast), kling-v3/v2.6/v2.5；首尾帧生视频：wan2.7-i2v 等支持首尾帧输入的模型；参考图生视频：wan2.7-r2v 等支持参考图输入的模型。 |
 
-模型信息以 `video-claw/video-claw/backend/models/config_model.py` 为准。前端和 Pipeline API 会根据模型能力标签筛选模型，例如文本生成、图像生成、图生视频、动作迁移、TTS 等。
+模型信息以 `videoclaw/backend/models/config_model.py` 为准。前端和 Pipeline API 会根据模型能力标签筛选模型，例如文本生成、图像生成、图生视频、动作迁移、TTS 等。
 
 </details>
 
 # 产物说明
 
-Video-Claw 的所有任务元数据与生成产物均保存在 `video-claw/video-claw/backend/code/` 目录下。
+Video-Claw 的所有任务元数据与生成产物均保存在 `videoclaw/backend/code/` 目录下。
 
 <details>
 <summary><b>点击展开存储结构与标识说明</b></summary>
@@ -539,7 +539,7 @@ Video-Claw 的所有任务元数据与生成产物均保存在 `video-claw/video
 ## 📁 存储结构
 
 ```text
-video-claw/video-claw/backend/code/
+videoclaw/backend/code/
 ├── data/
 │   ├── tasks/                  # Pipeline 任务元数据 (JSON)
 │   └── sessions/               # AIGC-Claw 会话元数据 (JSON)
@@ -577,7 +577,7 @@ Video-Claw 的想法和设计受到了 [Pixelle-Video](https://github.com/AIDC-A
 
 | 框架图 | 论文信息 |
 | :---: | :--- |
-| <img src="./FilmAgent-pics/framework.png" width="420" alt="FilmAgent framework"/> | **[SIGGRAPH Asia 2024] FilmAgent: Automating Virtual Film Production Through a Multi-Agent Collaborative Framework**<br>*Zhenran Xu, Jifang Wang, Longyue Wang, Zhouyi Li, Senbao Shi, Baotian Hu, Min Zhang*<br>[[Paper](https://doi.org/10.1145/3681758.3698014)] [[GitHub](https://github.com/HITsz-TMG/Video-Claw/blob/main/FilmAgent.md)] |
+| <img src="./docs/assets/filmagent/framework.png" width="420" alt="FilmAgent framework"/> | **[SIGGRAPH Asia 2024] FilmAgent: Automating Virtual Film Production Through a Multi-Agent Collaborative Framework**<br>*Zhenran Xu, Jifang Wang, Longyue Wang, Zhouyi Li, Senbao Shi, Baotian Hu, Min Zhang*<br>[[Paper](https://doi.org/10.1145/3681758.3698014)] [[GitHub](https://github.com/HITsz-TMG/Video-Claw/blob/main/FilmAgent.md)] |
 | <img src="https://github.com/HITsz-TMG/Anim-Director/blob/main/Anim-Director/assets/visualeg.png" width="420" alt="Anim-Director result"/> | **[SIGGRAPH Asia 2024] Anim-Director: A Large Multimodal Model Powered Agent for Controllable Animation Video Generation**<br>*Yunxin Li, Haoyuan Shi, Baotian Hu, Longyue Wang, Jiashun Zhu, Jinyi Xu, Zhen Zhao, Min Zhang*<br>[[Paper](https://doi.org/10.1145/3680528.3687688)] [[GitHub](https://github.com/HITsz-TMG/Anim-Director/tree/main/Anim-Director)] |
 
 <p align="center">

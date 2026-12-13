@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
-backend="$repo/video-claw/video-claw/backend"
+backend="$repo/videoclaw/backend"
 # Resolve user-supplied paths against the caller's directory before entering the backend.
 args=()
 path_arg=false

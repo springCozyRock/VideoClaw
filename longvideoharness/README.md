@@ -22,7 +22,7 @@
 将本包安装进启动 VideoClaw backend 的解释器。在启动服务或批处理的同一环境设置环境变量，例如：
 
 ```sh
-export LONGVIDEOHARNESS_ROOT=/mnt/data/bts/repos/VideoClaw/experiments/longvideoharness/runs
+export LONGVIDEOHARNESS_ROOT="$PWD/workspace/experiments/longvideoharness/runs"
 ```
 
 每个 session 在该目录下使用自己的 events.sqlite。取消设置可关闭接入。使用新的 session 进行开关对照，避免沿用旧阶段缓存。SQLite 保存实际文本或 JSON 快照以及有序上游序号，大媒体引用已有的版本文件。保留这些文件才能回读媒体。
@@ -32,9 +32,9 @@ export LONGVIDEOHARNESS_ROOT=/mnt/data/bts/repos/VideoClaw/experiments/longvideo
 在服务器 VideoClaw 仓库根目录执行：
 
 ```sh
-video-claw/video-claw/backend/.venv/bin/python -m longvideoharness.replay \
+videoclaw/backend/.venv/bin/python -m longvideoharness.replay \
   experiments/speech_261123_213923/msvbench/msvbench_08 \
-  --media-root video-claw/video-claw/backend \
+  --media-root videoclaw/backend \
   --output experiments/longvideoharness/replay-story08
 ```
 

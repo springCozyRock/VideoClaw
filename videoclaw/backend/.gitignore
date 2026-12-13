@@ -1,0 +1,15 @@
+__pycache__/
+*.pyc
+.env
+.venv
+venv/
+code/
+code.bak/
+temp/
+logs/
+.DS_Store
+note.md
+/.venv
+/code
+/temp
+/config.yaml

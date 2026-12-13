@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="video-claw-pics/banner.png" width="100%" />
+  <img src="docs/assets/videoclaw/banner.png" width="100%" />
 </p>
 
 <h1 align="center">
@@ -52,7 +52,7 @@
 # 📖 Overview
 
 <p align="center">
-  <img src="video-claw-pics/workflow.png" width="100%" />
+  <img src="docs/assets/videoclaw/workflow.png" width="100%" />
 </p>
 
 VideoClaw is an AI director system for creative video production. **You only need to provide an idea, a story outline, or even a vague concept. The system will break it down into an executable filmmaking workflow, continuously producing intermediate assets that can be reviewed, confirmed, revised, and delivered, until a complete final video is generated.**
@@ -68,13 +68,13 @@ It is not a one-shot text-to-video tool. It is a full production line covering *
 
 | Stage | Demo | Description |
 |---|---|---|
-| Home | <img src="video-claw-pics/workflow_demo/homepage.png" width="800" /> | Displays the system overview, supports viewing historical projects, creating new projects, and global configuration (API keys and default model settings). This is the starting point of the creation workflow. |
-| Script Planning | <img src="video-claw-pics/workflow_demo/stage-1.png" width="800" /> | Enter a creative title and project synopsis, and the system automatically generates a structured multi-scene script (including narration and dialogue), with support for intelligent continuation of subsequent plots. |
-| Character/Scene Design | <img src="video-claw-pics/workflow_demo/stage-2.png" width="800" /> | Automatically extracts core characteristics of characters and scenes from the script, generating stylistically consistent reference concept art as the visual basis for later storyboard generation. |
-| Storyboard Planning | <img src="video-claw-pics/workflow_demo/stage-3.png" width="800" /> | Breaks each script scene into continuous visual storyboards, specifying camera perspective, action descriptions, and reference content in detail to ensure narrative coherence. |
-| Reference Image Generation | <img src="video-claw-pics/workflow_demo/stage-4.png" width="800" /> | Generates high-quality, high-precision reference base images for each storyboard scene, controlling lighting details and composition as key visual references for video generation. |
-| Video Generation | <img src="video-claw-pics/workflow_demo/stage-5.png" width="800" /> | Calls mainstream high-performance video generation models (such as Wan and Kling) to convert storyboard images into dynamic clips. |
-| Final Editing | <img src="video-claw-pics/workflow_demo/stage-6.png" width="800" /> | Aggregates all generated video clips and exports a publishable final video with one click. |
+| Home | <img src="docs/assets/videoclaw/workflow_demo/homepage.png" width="800" /> | Displays the system overview, supports viewing historical projects, creating new projects, and global configuration (API keys and default model settings). This is the starting point of the creation workflow. |
+| Script Planning | <img src="docs/assets/videoclaw/workflow_demo/stage-1.png" width="800" /> | Enter a creative title and project synopsis, and the system automatically generates a structured multi-scene script (including narration and dialogue), with support for intelligent continuation of subsequent plots. |
+| Character/Scene Design | <img src="docs/assets/videoclaw/workflow_demo/stage-2.png" width="800" /> | Automatically extracts core characteristics of characters and scenes from the script, generating stylistically consistent reference concept art as the visual basis for later storyboard generation. |
+| Storyboard Planning | <img src="docs/assets/videoclaw/workflow_demo/stage-3.png" width="800" /> | Breaks each script scene into continuous visual storyboards, specifying camera perspective, action descriptions, and reference content in detail to ensure narrative coherence. |
+| Reference Image Generation | <img src="docs/assets/videoclaw/workflow_demo/stage-4.png" width="800" /> | Generates high-quality, high-precision reference base images for each storyboard scene, controlling lighting details and composition as key visual references for video generation. |
+| Video Generation | <img src="docs/assets/videoclaw/workflow_demo/stage-5.png" width="800" /> | Calls mainstream high-performance video generation models (such as Wan and Kling) to convert storyboard images into dynamic clips. |
+| Final Editing | <img src="docs/assets/videoclaw/workflow_demo/stage-6.png" width="800" /> | Aggregates all generated video clips and exports a publishable final video with one click. |
 
 </details>
 
@@ -216,7 +216,7 @@ It is not a one-shot text-to-video tool. It is a full production line covering *
 
 | | | | |
 |:---:|:---:|:---:|:---:|
-| ![WeChat 1](video-claw-pics/wechat_demo/wechat_1.jpg) | ![WeChat 2](video-claw-pics/wechat_demo/wechat_2.jpg) | ![WeChat 3](video-claw-pics/wechat_demo/wechat_3.jpg) | ![WeChat 4](video-claw-pics/wechat_demo/wechat_4.jpg) |
+| ![WeChat 1](docs/assets/videoclaw/wechat_demo/wechat_1.jpg) | ![WeChat 2](docs/assets/videoclaw/wechat_demo/wechat_2.jpg) | ![WeChat 3](docs/assets/videoclaw/wechat_demo/wechat_3.jpg) | ![WeChat 4](docs/assets/videoclaw/wechat_demo/wechat_4.jpg) |
 
 </div>
 </details>
@@ -229,7 +229,7 @@ It is not a one-shot text-to-video tool. It is a full production line covering *
 
 | | | | |
 |:---:|:---:|:---:|:---:|
-| ![Feishu 1](video-claw-pics/feishu_demo/feishu_1.jpg) | ![Feishu 2](video-claw-pics/feishu_demo/feishu_2.jpg) | ![Feishu 3](video-claw-pics/feishu_demo/feishu_3.jpg) | ![Feishu 4](video-claw-pics/feishu_demo/feishu_4.jpg) |
+| ![Feishu 1](docs/assets/videoclaw/feishu_demo/feishu_1.jpg) | ![Feishu 2](docs/assets/videoclaw/feishu_demo/feishu_2.jpg) | ![Feishu 3](docs/assets/videoclaw/feishu_demo/feishu_3.jpg) | ![Feishu 4](docs/assets/videoclaw/feishu_demo/feishu_4.jpg) |
 
 </div>
 </details>
@@ -242,9 +242,9 @@ It is not a one-shot text-to-video tool. It is a full production line covering *
 
 | Pipeline | Demo | Frontend Entry | Description |
 |---|---|---|---|
-| Artistic Short Video | <img src="video-claw-pics/pipeline_demo/standard.png" width="600" /> | Sidebar: "Artistic Short Video" | Supports both "Image Montage / Dynamic Video" and "Creative Inspiration / Full Script" modes. The system splits narration by periods, generates an image and voiceover for each segment, then either composes image-based clips or calls an image-to-video model for dynamic segments. Optional title and subtitles are supported. |
-| Action Transfer | <img src="video-claw-pics/pipeline_demo/action_transfer.png" width="600" /> | Sidebar: "Action Transfer" | Takes a reference image, an action video, and a prompt, then calls a video model with action-transfer capability to generate the result video. |
-| Digital Human Talking Video | <img src="video-claw-pics/pipeline_demo/digital_human.png" width="600" /> | Sidebar: "Digital Human Talking Video" | Takes a character image and talking script, generates sentence-level speech and digital human video clips, uses the previous clip's tail frame to continue multi-clip generation, and replaces the final video audio with the generated speech. |
+| Artistic Short Video | <img src="docs/assets/videoclaw/pipeline_demo/standard.png" width="600" /> | Sidebar: "Artistic Short Video" | Supports both "Image Montage / Dynamic Video" and "Creative Inspiration / Full Script" modes. The system splits narration by periods, generates an image and voiceover for each segment, then either composes image-based clips or calls an image-to-video model for dynamic segments. Optional title and subtitles are supported. |
+| Action Transfer | <img src="docs/assets/videoclaw/pipeline_demo/action_transfer.png" width="600" /> | Sidebar: "Action Transfer" | Takes a reference image, an action video, and a prompt, then calls a video model with action-transfer capability to generate the result video. |
+| Digital Human Talking Video | <img src="docs/assets/videoclaw/pipeline_demo/digital_human.png" width="600" /> | Sidebar: "Digital Human Talking Video" | Takes a character image and talking script, generates sentence-level speech and digital human video clips, uses the previous clip's tail frame to continue multi-clip generation, and replaces the final video audio with the generated speech. |
 
 </details>
 
@@ -294,12 +294,12 @@ git clone https://github.com/HITsz-TMG/VideoClaw.git
 cd VideoClaw
 
 # 2. Enter the app directory and run the installer
-cd video-claw/video-claw
+cd videoclaw
 chmod +x install.sh
 ./install.sh
 
 # 3. back to root dir
-cd ../..
+cd ..
 ```
 
 **Windows**:
@@ -310,22 +310,22 @@ git clone https://github.com/HITsz-TMG/VideoClaw.git
 cd VideoClaw
 
 # 2. Enter the app directory and run the installer
-cd video-claw\video-claw
+cd videoclaw
 install.bat
 
 # 3. back to root dir
-cd ../..
+cd ..
 ```
 
 The installer checks Python, Node.js, npm, and ffmpeg, installs backend and frontend dependencies, copies `backend/config.yaml.example` to `backend/config.yaml`, and builds the frontend. After installation, fill in model service API keys in `backend/config.yaml` and confirm the main-workflow default models under `models`. You can also start the frontend and edit these settings from the "Settings" page at the bottom of the sidebar. Then start the services:
 
 ```bash
 # Start backend
-cd video-claw/video-claw/backend
+cd videoclaw/backend
 uv run python api_server.py
 
 # Start frontend in a new terminal
-cd video-claw/video-claw/frontend
+cd videoclaw/frontend
 npm start
 ```
 
@@ -345,7 +345,7 @@ git clone https://github.com/HITsz-TMG/Video-Claw.git
 cd Video-Claw
 
 # 2. Configure and start the backend
-cd video-claw/video-claw/backend
+cd videoclaw/backend
 
 # Install backend dependencies
 uv sync
@@ -362,7 +362,7 @@ uv run python api_server.py
 
 ```bash
 # 3. Configure and start the frontend in a new terminal
-cd video-claw/video-claw/frontend
+cd videoclaw/frontend
 npm install
 npm run build
 npm start
@@ -412,12 +412,12 @@ The first time you use `video-claw`, if the project has not been built manually,
 ## Requirements
 
 - **Python**: 3.9+
-- **Node.js**: 18+
+- **Node.js**: 20.9+
 - **npm**: 9+
 
 ## Backend Configuration
 
-Backend configuration is stored in `video-claw/backend/config.yaml` using a lowercase hierarchical YAML structure. You can edit this file directly, or open the frontend "Settings" page from the bottom of the sidebar.
+Backend configuration is stored in `videoclaw/backend/config.yaml` using a lowercase hierarchical YAML structure. You can edit this file directly, or open the frontend "Settings" page from the bottom of the sidebar.
 
 - `api_providers` stores API keys, base URLs, and proxy toggles for each model provider.
 - `models` stores default models for the **main workflow** home page. When creating a project, the frontend reads these defaults first and sends the concrete model parameters to the backend. The backend no longer silently chooses fallback models for the main workflow; missing model parameters will return an error.
@@ -504,14 +504,14 @@ You only need to fill in the provider keys required by the models you choose. Fo
 | **Image-to-Image** | wan2.7-image, wan2.7-image-pro, doubao-seedream-5.0/4.5/4.0, gpt-image-2 |
 | **Video Generation** | wan2.7-i2v, wan2.6-i2v-flash, doubao-seedance-2.0 (Normal/Fast), kling-v3/v2.6/v2.5 |
 
-Model information is defined in `video-claw/video-claw/backend/models/config_model.py`. The frontend and Pipeline APIs filter models by capability tags, such as text generation, image generation, image-to-video, action transfer, and TTS.
+Model information is defined in `videoclaw/backend/models/config_model.py`. The frontend and Pipeline APIs filter models by capability tags, such as text generation, image generation, image-to-video, action transfer, and TTS.
 
 </details>
 
 
 # Artifacts and Storage
 
-All tasks metadata and generated artifacts are stored under `video-claw/video-claw/backend/code/`.
+All tasks metadata and generated artifacts are stored under `videoclaw/backend/code/`.
 
 <details>
 <summary><b>Click to expand Storage Structure and Identifiers</b></summary>
@@ -519,7 +519,7 @@ All tasks metadata and generated artifacts are stored under `video-claw/video-cl
 ## 📁 Storage Structure
 
 ```text
-video-claw/video-claw/backend/code/
+videoclaw/backend/code/
 ├── data/
 │   ├── tasks/                  # Pipeline task metadata (JSON)
 │   └── sessions/               # AIGC-Claw session metadata (JSON)
@@ -557,7 +557,7 @@ The idea and design of Video-Claw were inspired by [Pixelle-Video](https://githu
 
 | Framework | Paper Information |
 |:---:|---|
-| <img src="./FilmAgent-pics/framework.png" width="420" alt="FilmAgent framework"/> | **[SIGGRAPH Asia 2024] FilmAgent: Automating Virtual Film Production Through a Multi-Agent Collaborative Framework**<br>*Zhenran Xu, Jifang Wang, Longyue Wang, Zhouyi Li, Senbao Shi, Baotian Hu, Min Zhang*<br>[[Paper](https://doi.org/10.1145/3681758.3698014)] [[GitHub](https://github.com/HITsz-TMG/Video-Claw/blob/main/FilmAgent.md)] |
+| <img src="./docs/assets/filmagent/framework.png" width="420" alt="FilmAgent framework"/> | **[SIGGRAPH Asia 2024] FilmAgent: Automating Virtual Film Production Through a Multi-Agent Collaborative Framework**<br>*Zhenran Xu, Jifang Wang, Longyue Wang, Zhouyi Li, Senbao Shi, Baotian Hu, Min Zhang*<br>[[Paper](https://doi.org/10.1145/3681758.3698014)] [[GitHub](https://github.com/HITsz-TMG/Video-Claw/blob/main/FilmAgent.md)] |
 | <img src="https://github.com/HITsz-TMG/Anim-Director/blob/main/Anim-Director/assets/visualeg.png" width="420" alt="Anim-Director result"/> | **[SIGGRAPH Asia 2024] Anim-Director: A Large Multimodal Model Powered Agent for Controllable Animation Video Generation**<br>*Yunxin Li, Haoyuan Shi, Baotian Hu, Longyue Wang, Jiashun Zhu, Jinyi Xu, Zhen Zhao, Min Zhang*<br>[[Paper](https://doi.org/10.1145/3680528.3687688)] [[GitHub](https://github.com/HITsz-TMG/Anim-Director/tree/main/Anim-Director)] |
 | <img src="https://raw.githubusercontent.com/HITsz-TMG/Anim-Director/main/AniMaker/assets/pipeline.png" width="420" alt="AniMaker pipeline"/> | **[SIGGRAPH Asia 2025] AniMaker: Multi-Agent Animated Storytelling with MCTS-Driven Clip Generation**<br>*Haoyuan Shi, Yunxin Li, Xinyu Chen, Longyue Wang, Baotian Hu, Min Zhang*<br>[[Paper](https://doi.org/10.1145/3757377.3764009)] [[GitHub](https://github.com/HITsz-TMG/Anim-Director/tree/main/AniMaker)] |
 
