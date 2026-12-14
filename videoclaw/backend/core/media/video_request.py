@@ -155,9 +155,12 @@ def video_request(seg, rows, data, edit=None):
         if "visible_cast" not in shot:
             continue
         names = []
+        looks = seg.get("_shot_looks", {}).get(shot.get("unit_id"), {})
         for character in shot["visible_cast"]:
+            actor = character["entity_id"]
             refs = [f"{label}{i}" for i, row in enumerate(rows, 1) if mode == "multiref2v"
-                    and row["brief"].get("character_id") == character["entity_id"]]
+                    and (row["brief"].get("look_id") == looks[actor] if actor in looks
+                         else row["brief"].get("character_id") == actor)]
             names.append(character["name"] + (" (" + ", ".join(refs) + ")" if refs else ""))
         cast_lines.append(f"Shot {shot['shot_number']}: " + (", ".join(names) or "no named characters"))
     if cast_lines:

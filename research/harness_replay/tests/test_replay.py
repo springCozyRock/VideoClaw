@@ -57,6 +57,22 @@ class ReplayTest(unittest.TestCase):
                          {t["name"] for t in result["checks"] if t["source"] == "controlled"})
         self.assertEqual(before, {p.name: p.read_bytes() for p in self.saved.iterdir()})
 
+    def test_neither_a_plan_nor_a_saved_reference_proves_injection(self):
+        case = self.fixture()
+        case["shot_looks"] = {"s/U1": "a"}
+        original = production.propose
+
+        def missing_role(*args, **kwargs):
+            seg, rows, ctx = original(*args, **kwargs)
+            return seg, rows, dict(ctx, role_slots=[], constraints=[])
+
+        with patch.object(production, "propose", side_effect=missing_role):
+            result = run_case(self.root, self.root, case, "productions", self.work)
+        self.assertEqual("missing", result["coverage"]["shot_look_channel"]["s/U1"])
+        self.assertEqual([], result["coverage"]["legacy_missing_role_text"])
+        self.assertEqual(2, len(result["coverage"]["missing_role_text"]))
+        self.assertFalse(any(t["met"] for t in result["targets"]))
+
     def test_historical_request_is_independent_of_materials(self):
         case = self.fixture(swap=True)
         result = run_case(self.root, self.root, case, "productions", self.work)

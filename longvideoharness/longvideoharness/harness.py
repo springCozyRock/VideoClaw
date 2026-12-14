@@ -18,8 +18,25 @@ class Harness(Transcripts):
     def affected(self, seq, *, within=None):
         return downstream(self, seq, within=within)
 
+    def register_view(self, **view):
+        from .memory.l3_representations.visual_memory.views import register
+        return register(self, **view)
+
+    def record_event(self, **event):
+        from .memory.l3_representations.world_state.events import record
+        return record(self, **event)
+
+    def state_at(self, **query):
+        return self.retrieve(task="world_state", **query)
+
+    def events(self, **query):
+        return self.retrieve(task="world_events", **query)["items"]
+
     def before_step(self, **query):
         """Compile a budgeted context and pin its evidence."""
+        if query.get("task") == "shot_video":
+            from .memory.l1_context.shot_video import compile_segment
+            return compile_segment(self, **query)
         from .memory.l1_context.compiler import compile_context
         return compile_context(self, **query)
 
@@ -39,6 +56,13 @@ class Harness(Transcripts):
                           image_model=image_model, render_candidate=render_candidate)
 
     def retrieve(self, **query):
+        if query.get("task") == "visual_memory":
+            from .memory.l3_representations.visual_memory.views import retrieve
+            query.pop("task")
+            return retrieve(self, **query)
+        if query.get("task") in ("world_state", "world_events"):
+            from .memory.l3_representations.world_state.state import retrieve
+            return retrieve(self, **query)
         if query.get("task") == "segment_opening":
             from .memory.l3_representations.spatial import retrieve
             return retrieve(self, **query)

@@ -46,7 +46,7 @@ def evaluate(root, media_root, manifest):
     for source in ("saved", "controlled"):
         selected = [t for row in cases for t in row["checks"] if t["source"] == source]
         summary[source] = dict(passed=sum(t["passed"] for t in selected), total=len(selected))
-    return dict(protocol="harness-replay-v1", official_scores=False, summary=summary, cases=cases)
+    return dict(protocol="harness-replay-v2", official_scores=False, summary=summary, cases=cases)
 
 
 def main():

@@ -5,6 +5,7 @@ import json
 from ..dreaming import prepare
 from ..dreaming.worker import schedule
 from ..memory.l3_representations.story_events import participants
+from ..memory.l3_representations.world_state.events import PHASES, normalize
 
 
 class VideoClaw:
@@ -63,6 +64,23 @@ class VideoClaw:
                          board=segment, segment=key, scene=seg.get("scene_id"), visible_cast=visible,
                          actions=actions, available_refs=ids, asset_refs=refs, phase=phase,
                          source_text=shot.get("source_text",""), source_field=f"shots[{i-1}].content")
+            events = [normalize(**change) for change in shot.get("world_events", [])]
+            for beat in actions:
+                if beat.get("roles") and beat.get("phase") in PHASES and beat.get("action"):
+                    events.append(normalize(beat["action"], beat["roles"], beat["phase"],
+                                            beat.get("changes", ()), beat.get("event_id")))
+            # A selected asset is not proof of presence. Only use an explicit shot binding.
+            for person in shot.get("visible_cast", []):
+                entity = person["entity_id"]
+                bound = {a["key"] for a in relevant if a["data"]["entity"] == entity}
+                look = person.get("look_id") or (next(iter(bound)) if len(bound) == 1 else None)
+                if look in bound:
+                    events.append(normalize("appearance", {"actor": entity}, "completed",
+                                            [dict(entity=entity, field="look_id", value=look)]))
+            if events:
+                event["events"] = events
+            if seg.get("continuity_id"):
+                event["continuity_id"] = seg["continuity_id"]
             story_ids.append(self.store.record("story_event", f"{key}/{shot['unit_id']}", event,
                              inputs=[segment,source_ids[i-1],*refs],entities=entities,position=pos+[i]))
         if phase == "reviewed":
@@ -133,6 +151,9 @@ class VideoClaw:
         if event["kind"] != "video_context":
             return  # Paid repair commands use a separate reservation and attachment check.
         expected = event["data"]
+        if expected.get("supplements"):
+            from .shot_video import validate_supplements
+            validate_supplements(expected["supplements"])
         images = request.get("reference_image_paths") or [
             request[k] for k in ("image_path", "last_image_path") if request.get(k)]
         missing = [line for line in expected.get("text", []) if line not in request.get("prompt", "")]

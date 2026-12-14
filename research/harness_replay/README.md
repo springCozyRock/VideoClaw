@@ -30,6 +30,8 @@ PYTHONPATH=longvideoharness python3 -BS -m unittest discover -s research/harness
 - `saved` 基于保存的产物重新计算。原始提交的图片顺序可以核对，原始 L1 草稿不完整时只评估当前编译器。分镜中断的样本只核验历史错误，未重跑导演规划。
 - `controlled` 在副本里构造对照。演员绑定、服装变化、漏图、换序、漏文本、被拒帧、复验退化和经验撤回分别有独立断言。它们衡量当前代码的处理行为。
 - `targets` 记录需要继续改进的镜头造型与角色说明覆盖。目标按原文和已选素材独立标注，不送入 Harness。每个案例保留期望值、实测值和是否命中。
+- `harness-replay-v2` 先用存档分镜及原始素材调用 `adapters.shot_video.prepare`，再读取逐镜标签。原始请求的顺序检查独立保留。新提案不写入生产库。模型未知时按 10 张图计算槽位。
+- `coverage.legacy_shot_looks` 与 `legacy_missing_role_text` 保留 P0 对照。`proposed_look_scopes` 记录新提案中的适用镜头和槽位。它表示造型适用范围，不能证明角色出场。`shot_look_channel` 分为图文绑定 `image`、纯文本 `text` 和缺失 `missing`。严格模式要求造型通过约束文字传达，允许文字兜底，另查 `memory_gaps` 核实未补上的图片。现有原图的编号命中不代表图片质量合格。
 - `observations` 是历史模型发现和复核意见，按事件号一一对应。标为 `confirmed` 的结论仍可能与请求记录矛盾。不得直接当作人工真值或写入生产经验。
 - `unknown_cast`、`not_checked` 和零分母需单列。旧分镜只绑定整段素材时，不能推断每个角色在每一镜都出场。
 

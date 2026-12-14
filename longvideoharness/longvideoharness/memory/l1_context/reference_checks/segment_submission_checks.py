@@ -9,6 +9,7 @@ class SegmentChecks:
         self.store = memory.store
         self.catalog = catalog
         self.spatial = spatial
+        self.structured = False
         self.observations = {}
         self.reviews = []
         self.requires_review = False
@@ -17,10 +18,10 @@ class SegmentChecks:
     def selected(self, seg, clip, selection):
         if self.spatial:
             from longvideoharness.adapters.spatial_videoclaw import observation_ticket, participants
-            ticket = observation_ticket(self.store,seg,selection,catalog=self.catalog)
+            ticket = observation_ticket(self.store,seg,selection,catalog=self.catalog,structured=self.structured)
             clip["spatial_observation"] = dict(status="pending", task=ticket[0])
             self.observations[(seg["episode_number"],seg["segment_number"])] = (
-                ticket,clip,set(participants(seg,self.catalog)[0]))
+                ticket,clip,set(participants(seg,self.catalog,structured=self.structured)[0]))
 
     def review(self, clip, ticket):
         clip["output_review"] = dict(status="not_applicable")
@@ -50,6 +51,33 @@ class SegmentChecks:
         self.wait_seconds += monotonic() - start
         if detail["status"] in ("failed", "conflict"):
             self.requires_review = True
+
+    def await_previous(self, seg, timeout=2.0):
+        """Bound the critical path to an adjacent, same-scene shared participant."""
+        from concurrent.futures import wait
+        from time import monotonic
+        from longvideoharness.adapters.spatial_videoclaw import participants
+        prior = self.observations.get((seg["episode_number"], seg["segment_number"] - 1))
+        if not prior or seg.get("time_jump") or seg.get("continuity_break"):
+            return None
+        ticket, clip, people = prior
+        if clip["scene_id"] != seg["scene_id"]:
+            return None
+        first = seg["shots"][0]
+        if "visible_cast" in first:
+            needed = {p["entity_id"] for p in first["visible_cast"]}
+        else:
+            _, types = participants(seg, self.catalog, structured=self.structured)
+            needed = {key for key, group in types.items() if group != "settings"}
+        if not people.intersection(needed):
+            return None
+        start = monotonic()
+        if not ready_version(self.store, ticket) and not ticket[1].done():
+            wait([ticket[1]], timeout=max(timeout, 0))
+        self.wait_seconds += monotonic() - start
+        self.resolve(ticket, clip, "spatial_observation")
+        status = clip["spatial_observation"]["status"]
+        return None if status == "complete" else "observation_" + status
 
     def opening(self, seg, prompt):
         from longvideoharness.adapters.spatial_videoclaw import opening, participants

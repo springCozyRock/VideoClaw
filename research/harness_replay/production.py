@@ -4,6 +4,7 @@ from copy import deepcopy
 
 from longvideoharness import StageBlocked
 from longvideoharness.adapters.videoclaw import VideoClaw
+from longvideoharness.adapters.shot_video import prepare as propose
 from longvideoharness.dreaming import prepare
 
 
@@ -68,11 +69,30 @@ def evaluate(store, events, case, clips, references, media_root):
         check("selected_look/" + key, [k for k in looks if assets[k]["data"]["entity"] == entity],
               [expected])
 
-    # Independently annotated states may change within one segment.
+    # Compile from original inputs before reading the shot annotations. A valid text fallback
+    # can convey the intended look, but never count it as a delivered reference image.
+    proposals, legacy, channels, scopes = {}, {}, {}, {}
+    for segment, request in requests.items():
+        rec = request["data"]
+        model = rec["params"].get("model") or ""
+        _, _, proposals[segment] = propose(adapter, boards[segment]["data"], rec["materials"],
+                                          media_slots=30 if model == "doubao-seedance-2-5-260628" else 10,
+                                          model=model)
+        ctx = proposals[segment]
+        scopes[segment] = {item["look_id"]: dict(units=item["units"], channel=channel,
+                           index=item.get("index"))
+                           for channel, field in (("image", "role_slots"), ("text", "text_only"))
+                           for item in ctx[field] if item["units"]}
     for key, expected in case.get("shot_looks", {}).items():
         entity = assets[expected]["data"]["entity"]
-        observed = [k for k in actual_refs[key] if assets[k]["data"]["entity"] == entity]
-        target("look_at_shot/" + key, observed, [expected])
+        legacy[key] = [k for k in actual_refs[key] if assets[k]["data"]["entity"] == entity]
+        segment, unit = key.split("/")
+        ctx = proposals[segment]
+        look = ctx["shots"][unit].get(entity)
+        channels[key] = next((label for label, group in (("image", "role_slots"), ("text", "text_only"))
+                              for item in ctx[group] if item["look_id"] == look and unit in item["units"]
+                              and any(look in line for line in ctx["constraints"])), "missing")
+        target("look_at_shot/" + key, [look] if channels[key] != "missing" else [], [expected])
     if "known_cast" in case:
         check("cast_coverage", cast_known, case["known_cast"])
         check("history_denominator", len(eligible), case["eligible_history"])
@@ -86,7 +106,7 @@ def evaluate(store, events, case, clips, references, media_root):
 
     # The saved request has no original L1 text. Only its ordered images can be audited.
     # Track text coverage from today's compiler separately from that historical check.
-    statuses, omitted, slots = {}, [], 0
+    statuses, omitted, baseline, slots = {}, [], [], 0
     for key, request in requests.items():
         rec = request["data"]
         materials = rec["materials"]
@@ -95,15 +115,24 @@ def evaluate(store, events, case, clips, references, media_root):
             raise ValueError(f"{key}: missing selected materials")
         lines, refs = adapter.video_context(boards[key]["data"], materials)
         keys = {store.get(seq)["key"] for line, seq in zip(lines, refs) if line.strip()}
-        for m in materials:
+        ctx = proposals[key]
+        for i, m in enumerate(materials, 1):
             look = m["brief"].get("look_id")
             if look and assets[look]["data"]["group"] == "characters":
                 slots += 1
                 if look not in keys:
+                    baseline.append([key, look])
+                if not any(item["index"] == i and item["look_id"] == look for item in ctx["role_slots"]) or not any(
+                        line.startswith((f"Image {i}:", f"@图片{i}:")) and f"({look})" in line
+                        for line in ctx["constraints"]):
                     omitted.append([key, look])
         context = store.record("video_context", key, dict(media=images, text=[]), inputs=request["inputs"])
         statuses[key] = submission(adapter, context, rec["params"])[0]
-    coverage.update(character_slots=slots, missing_role_text=omitted)
+    coverage.update(character_slots=slots, missing_role_text=omitted, legacy_missing_role_text=baseline,
+                    legacy_shot_looks=legacy, shot_look_channel=channels, proposed_look_scopes=scopes,
+                    memory_gaps={k: ctx["gaps"] for k, ctx in proposals.items() if ctx["gaps"]},
+                    proposed_additions={k: [r["look_id"] for r in ctx["additions"]]
+                                        for k, ctx in proposals.items() if ctx["additions"]})
     target("characters_missing_from_compiled_text", omitted, [])
     check("submitted_slot_mismatches", [k for k, v in statuses.items() if v != "passed"], [])
 

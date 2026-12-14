@@ -599,11 +599,19 @@ def _videos(agent,data,iv,*,segment_id=None):
     previous=prior_rows(art.get("video_generation",{}),("clips",))
     rows=art["reference_generation"]["scenes"]
     clips=[]
+    memory_mode = os.getenv("LONGVIDEOHARNESS_MEMORY") if memory else None
+    if memory_mode in ("shadow", "on"):
+        from core.production import capabilities
+        from longvideoharness.adapters.shot_video import index_designs, prepare
+        caps = capabilities(data)
+        if memory_mode == "on":
+            index_designs(memory, art.get("character_design", {}))
     spatial = adaptive and os.getenv("LONGVIDEOHARNESS_SPATIAL") == "1"
     checks = None
     if adaptive:
         from longvideoharness.diagnostics.repair.cues import SegmentChecks
         checks = SegmentChecks(memory, art.get("script_generation", {}).get("asset_catalog", {}), spatial)
+        checks.structured = memory_mode == "on"
     if adaptive:
         from longvideoharness.diagnostics.repair.cues import baseline_rows, review_render, apply_text, forecast, scoped_notes, reference_tickets, select_available, text_ticket, submission_guard, warm_references
         from longvideoharness.adaptive import fingerprint
@@ -640,16 +648,40 @@ def _videos(agent,data,iv,*,segment_id=None):
             decision = None
             validate_submission = None
             edit = clip.get("description")
+            shot_context = None
+            if memory_mode == "shadow":
+                try:
+                    prepare(memory, seg, materials, model=caps["model"], media_slots=caps["max_images"],
+                            eligible=(lambda _: False) if data.get("non_graphic") else None)
+                except Exception as exc:
+                    memory.store.record("shot_shadow_error", key, dict(error=type(exc).__name__))
+            if memory_mode == "on":
+                # The editor stores the default timeline as text. Treat only actual edits
+                # as custom prompts, otherwise a resumed silent clip loses its audio instruction.
+                if edit and edit == timeline(seg):
+                    edit = None
+                if adaptive and seg["generation_mode"] == "multiref2v":
+                    materials = baseline_rows(memory, seg, materials, art, data)
+                prior = [s["segment_id"] for s in ep["segments"] if s["segment_number"] < seg["segment_number"]]
+                seg, materials, shot_context = prepare(memory, seg, materials, model=caps["model"],
+                    media_slots=caps["max_images"], pin=True, regenerate=key in iv.get("regenerate_clips", []),
+                    prior=prior, variant=[adaptive, spatial, data.get("non_graphic")],
+                    checks=checks if spatial else None,
+                    eligible=(lambda p: allowed_reference(p, data)) if data.get("non_graphic") else None)
             if adaptive and seg["generation_mode"] == "multiref2v":
                 original = seg
                 # Key by the intended native request, not by optional work that completes later.
                 if edit and ((not clip.get("best3_custom_edit") and edit==clip.get("best3_description")) or timeline(original,edit)==timeline(original)):
                     edit=None
-                materials=baseline_rows(memory,original,materials,art,data)
+                if not shot_context:
+                    materials=baseline_rows(memory,original,materials,art,data)
                 base_prompt,base_params=video_request(original,materials,data,edit)
                 from hashlib import sha256
                 media_versions=[sha256(Path(r["selected"]).read_bytes()).hexdigest() for r in materials]
-                pin_key=fingerprint([key,original,base_prompt,base_params,media_versions,data.get("non_graphic"),spatial])
+                pin_inputs=[key,original,base_prompt,base_params,media_versions,data.get("non_graphic"),spatial]
+                if shot_context:
+                    pin_inputs.append(shot_context["constraints"])
+                pin_key=fingerprint(pin_inputs)
                 saved_pin=memory.store.latest("best3_submission",pin_key)
                 if saved_pin and key not in iv.get("regenerate_clips",[]):
                     pinned=memory.store.get(saved_pin)["data"]
@@ -668,13 +700,18 @@ def _videos(agent,data,iv,*,segment_id=None):
                 materials = [dict(by_id[c["slot"]],selected=c["path"]) for c in decision["choices"]]
                 validate_submission = submission_guard(memory,decision,edits,seg)
                 injected, evidence = decision["text"], [decision["seq"]]
+            elif shot_context:
+                injected, evidence = [], []
             else:
                 injected, evidence = memory.video_context(seg,materials) if memory else ([],[])
+            if shot_context:
+                injected = list(dict.fromkeys([*shot_context["constraints"], *injected]))
+                evidence.append(shot_context["seq"])
             prompt,params=video_request(seg,materials,data,edit)
             if injected:
                 prompt += "\n<references>\n[Visual references used in this segment]\n" + "\n".join(injected) + "\n</references>"
             constraints, spatial_inputs = [], []
-            if spatial:
+            if spatial and not shot_context:
                 opening_key=fingerprint([key,seg,prompt,params])
                 prior_opening=memory.store.latest("best3_opening",opening_key)
                 if decision and pinned:
@@ -724,8 +761,10 @@ def _videos(agent,data,iv,*,segment_id=None):
                 raw_client = client
                 if memory:
                     parents = memory.video_inputs(seg,materials)
-                    context_seq = memory.store.record("video_context",key,
-                        dict(text=injected,media=[r["selected"] for r in materials]),inputs=parents+evidence)
+                    submission_context = dict(text=injected,media=[r["selected"] for r in materials])
+                    if shot_context and shot_context["additions"]:
+                        submission_context["supplements"] = shot_context["additions"]
+                    context_seq = memory.store.record("video_context",key,submission_context,inputs=parents+evidence)
                     client = TracedClient(client, memory, key, [context_seq],validate_submission,review_references=adaptive)
                 def generate(destination):
                     if data.get("production_gate"):

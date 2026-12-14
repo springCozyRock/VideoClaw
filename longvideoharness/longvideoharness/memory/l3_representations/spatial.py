@@ -19,7 +19,7 @@ def _position(value):
     return tuple(value)
 
 
-def record_segment(store, *, scene, position, participants, facts, evidence, parents, entity_types=None):
+def record_segment(store, *, scene, position, participants, facts, evidence, parents, entity_types=None, continuity_id=None):
     """Replace the segment's complete projection when its selected inputs change."""
     ep, segment = _position(position)
     if not scene or not parents or not isinstance(participants, dict):
@@ -46,7 +46,9 @@ def record_segment(store, *, scene, position, participants, facts, evidence, par
         if ref["role"] == "source" and (not fact.get("quote") or fact["quote"] not in ref["text"]):
             raise ValueError("Plan is not anchored to its source")
     return store.record(KIND, f"{ep}/{segment}", dict(scene=scene, participants=participants,
-        facts=facts, evidence=evidence, entity_types=entity_types), inputs=parents, entities=participants, position=[ep,segment])
+        facts=facts, evidence=evidence, entity_types=entity_types,
+        **({"continuity_id": continuity_id} if continuity_id else {})), inputs=parents,
+        entities=participants, position=[ep,segment])
 
 
 def _snapshot(store, as_of):

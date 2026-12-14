@@ -11,9 +11,9 @@ LongVideoHarness 接入外部视频制作系统。它在生成前选择约束和
 | 要解决的问题 | 源码入口 |
 | --- | --- |
 | 宿主如何调用、订阅或添加检查 | [harness.py](longvideoharness/harness.py)、[hooks.py](longvideoharness/hooks.py)、[adapters/](longvideoharness/adapters/) |
-| L1 本次请求注入什么 | [memory/l1_context/](longvideoharness/memory/l1_context/) 下的 compiler、video_references 和 reference_checks |
+| L1 本次请求注入什么 | [memory/l1_context/](longvideoharness/memory/l1_context/) 下的 shot_video、compiler、video_references 和 reference_checks |
 | L2 哪些策略有过成功或失败的记录 | [memory/l2_notes/](longvideoharness/memory/l2_notes/) 下的 notes、experience |
-| L3 谁在这一镜出场，角色状态如何变化 | [memory/l3_representations/](longvideoharness/memory/l3_representations/) 下的 story_events、spatial |
+| L3 谁在这一镜出场，角色状态如何变化 | [memory/l3_representations/](longvideoharness/memory/l3_representations/) 下的 world_state、visual_memory、story_events、spatial |
 | L4 数据从哪里来，替换哪个版本会影响哪些产物 | [memory/l4_transcripts/](longvideoharness/memory/l4_transcripts/) 下的 store、lineage、subscriptions |
 | 从单集缺陷走完一次修复 | [repair/episode_loop.py](longvideoharness/repair/episode_loop.py) 串联 detection、attribution、planning、verification |
 | 复盘结果如何修订经验 | [dreaming/](longvideoharness/dreaming/) 下的 worker、consolidation |
@@ -23,7 +23,7 @@ LongVideoHarness 接入外部视频制作系统。它在生成前选择约束和
 
 ## 阅读一条真实调用链
 
-1. 在 `adapters/videoclaw.py` 看一次分镜如何落盘，并通过 `before_step` 组成评审上下文。
+1. 在 `adapters/videoclaw.py` 看分镜如何落盘，沿 `adapters/shot_video.py` → `memory/l1_context/shot_video.py` 查看状态查询、逐镜造型和段级素材绑定。
 2. 在 `repair/detection/stage_gate.py` 看已选素材与实际提交之间的检查。已确认冲突会阻止本次提交。
 3. 在 `repair/planning/video_candidates/` 看按需修复、预算预留与候选生成，在 `repair/verification/outcome.py` 看版本比较记录。
 4. 在 `dreaming/consolidation.py` 看游标如何推进，再到 `memory/l2_notes/notes.py` 看支持案例、反例与失效处理。
@@ -37,6 +37,8 @@ LongVideoHarness 接入外部视频制作系统。它在生成前选择约束和
 ```sh
 export LONGVIDEOHARNESS_ROOT="$PWD/workspace/experiments/longvideoharness/runs"
 ```
+
+在已启用 Harness 的新会话中，`LONGVIDEOHARNESS_MEMORY=shadow` 仅记录 Shot Video 提案，`LONGVIDEOHARNESS_MEMORY=on` 让普通和 Adaptive 两条视频路径使用提案。未设置时沿用原视频路径。参见[查询、输入字段和限制](docs/memory.md)及[离线对照](../research/harness_replay/README.md)。
 
 每个 session 在该目录下使用自己的 events.sqlite。取消设置可关闭接入。使用新的 session 进行开关对照，避免沿用旧阶段缓存。SQLite 保存实际文本或 JSON 快照以及有序上游序号，大媒体引用已有的版本文件。保留这些文件才能回读媒体。
 
