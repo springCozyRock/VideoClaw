@@ -42,6 +42,8 @@ export LONGVIDEOHARNESS_ROOT="$PWD/workspace/experiments/longvideoharness/runs"
 
 ## 离线回放
 
+跨案例回归见 [P0 历史案例与受控测试](../research/harness_replay/README.md)。可分别检查上下文注入、版本归因、复验和经验撤回，无需生成新素材。
+
 在服务器 VideoClaw 仓库根目录执行：
 
 ```sh

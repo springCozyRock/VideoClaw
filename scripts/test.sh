@@ -13,6 +13,7 @@ unset LONGVIDEOHARNESS_ROOT LONGVIDEOHARNESS_POLICY
 cd "$root/longvideoharness"
 "$python" -BS -m unittest discover -s tests
 cd "$root"
+PYTHONPATH="$root/longvideoharness" "$python" -BS -m unittest discover -s research/harness_replay/tests
 "$python" - "$root" <<'PY'
 from pathlib import Path
 import os

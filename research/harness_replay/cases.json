@@ -1,0 +1,60 @@
+{
+  "productions": [
+    {
+      "id": "msv01",
+      "benchmark": "MSVBench",
+      "dimensions": ["detection_count", "state_shift_persistence", "story_video_consistency"],
+      "path": "native_gate_story01_08_20261212/msvbench/msvbench_01",
+      "sha256": "2417178a67bd588147f78efc981ce3a7378de00dd594764dc989c11474f002e8",
+      "shots": 23, "segments": 8, "known_cast": 23, "eligible_history": 22,
+      "anchors": {"seg_01_01/U002": ["char_1_00"], "seg_01_01/U003": ["char_2_00"]}
+    },
+    {
+      "id": "msv08",
+      "benchmark": "MSVBench",
+      "dimensions": ["visual_attribute_consistency", "state_shift_persistence"],
+      "path": "generic_three_1128-224859/msvbench/msvbench_08",
+      "sha256": "3c68235d23f456122090a3e414d67bc53a4a2b17f7150ab587e194c31ba4f2c0",
+      "shots": 21, "segments": 11,
+      "anchors": {"seg_01_01/U001": ["char_1_00"], "seg_01_02/U001": ["char_1_00"]}
+    },
+    {
+      "id": "db069",
+      "benchmark": "DirectorBench",
+      "dimensions": ["temporal_coherence", "text_video_consistency", "user_demand_fulfillment"],
+      "path": "generic_three_1128-224859/directorbench/directorbench_original__DB_069",
+      "sha256": "3d94fa8d4b2fcfc2e0ac86f1bf33b50f3dc6c03429849bea6afd2e9e43c600b3",
+      "shots": 43, "segments": 5,
+      "shot_looks": {"seg_01_05/U001": "char_penguin_girl_01", "seg_01_05/U006": "char_penguin_girl_00"},
+      "segment_looks": {"seg_01_01": "char_penguin_girl_00", "seg_01_03": "char_penguin_girl_01", "seg_01_05": "char_penguin_girl_00"}
+    }
+  ],
+  "interruption": {
+    "id": "msv08-blocked",
+    "path": "native_gate_story01_08_20261212/msvbench/msvbench_08/status.json",
+    "sha256": "f646d50dd14bb6960252e7878d2e2b86f7d24423f2e9ba231147a1f591ef3186"
+  },
+  "reviews": [
+    {
+      "id": "story01-position",
+      "path": "longvideoharness/three_films_closed_loop_20261211/story01-position/events.sqlite",
+      "sha256": "4560a644bf3a2d0ff0bcbb88e9804cb82fea6faa22bef8c836815f91df3fd75d",
+      "pairs": [[332, 765], [501, 897], [616, 991]],
+      "requests": [72]
+    },
+    {
+      "id": "story08-costume",
+      "path": "longvideoharness/three_films_closed_loop_20261211/story08-costume/events.sqlite",
+      "sha256": "f43ea5a6a95158c6f5cd4b191f4f479199d3bd25953af407da5641e8eaaa3c22",
+      "pairs": [[301, 1200], [285, 1181], [662, 1362]],
+      "requests": [150, 156]
+    },
+    {
+      "id": "story01-bed",
+      "path": "longvideoharness/three_films_closed_loop_20261211/story01-bed/events.sqlite",
+      "sha256": "edc420d00b98d2bc9e1928780f3e799bd1ce1bbe088042805884deac100885c9",
+      "pairs": [[441, 855], [529, 926]],
+      "requests": []
+    }
+  ]
+}
