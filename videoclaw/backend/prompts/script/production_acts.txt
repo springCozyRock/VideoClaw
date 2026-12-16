@@ -12,7 +12,7 @@ Corrections, if any: {catalog}
 </feedback>
 
 <instructions>
-Cover consecutive lines with inclusive endpoints. Include each scene's heading and cast line; the episode heading may belong to the first scene. Split by time, place and events. Copy location, time and interior/exterior from the script. Record only characters and consequential changes supported by this scene. Quote the source as evidence for each change. Use empty arrays where appropriate. Return only the array in episode order.
+Cover consecutive lines with inclusive endpoints. Include each scene's heading and cast line; the episode heading may belong to the first scene. Keep the episode title and any cast-only line with their scene. Never create a title-only, blank or cast-only scene. Start a new scene when the action changes time or location. Every scene must include playable action or dialogue and a nonempty location from the corresponding heading. Copy location, time and interior/exterior from the script. Record only characters and consequential changes supported by this scene. Quote the source as evidence for each change. Use empty arrays where appropriate. Return only the array in episode order.
 </instructions>
 
 <example>

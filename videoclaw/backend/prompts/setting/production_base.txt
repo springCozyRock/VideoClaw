@@ -1,12 +1,10 @@
-<instructions>
-Create a single wide view of the unoccupied location. Establish fixed landmarks and the positions of the main areas so future shots can stage people consistently. Reconstruct the layout from the reference images.
-Use a camera position and scale from which the scripted action could be filmed, following any explicit viewpoint in the brief. Keep the space empty of people and animals, including any depicted in attached references. Carry the environment to all four image edges in the requested medium. Omit captions, labels and page borders; preserve lettering that belongs on an established object in the scene.
+Create one full-bleed camera view inside the unoccupied location. Continue the visible environment through every corner of the image. Use the project style for surface texture and rendering, keeping the entire frame inside the scene. Establish fixed landmarks and the positions of the main areas so future shots can stage people consistently. Apply supplied references only to the specified features.
+Use a camera position and scale from which the scripted action could be filmed, following any explicit viewpoint in the brief. Keep the space empty of people and animals, including any depicted in attached references. Omit occupants, captions, labels and page borders. Preserve lettering that belongs on an established object in the scene.
 Make the count, orientation and footprint of major furnishings immediately legible. Connect structural parts in consistent perspective. Clearly show ground contact and occlusion. Correct intruding subjects, fused objects, contradictory orientations, or an arrangement that prevents normal use.
 <variant>Use the first attachment as the selected base. Preserve its orientation, scale and fixed landmarks. Show only the specified change in the space.</variant>
-</instructions>
 
-<inputs>
-Project style: {style}
-Brief: {brief}
-Reference attachments and their purposes, in order: {sources}
-</inputs>
+{brief}
+{style}
+{sources}
+
+One immersive, unoccupied camera view. Continue the environment through all four corners. No figures, inset frame, captions or margins.

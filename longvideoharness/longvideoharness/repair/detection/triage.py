@@ -1,5 +1,5 @@
 """Prioritize follow-up, never rewrite the detection vocabulary or a recorded finding."""
-from .protocol import AUXILIARY_NAMES, TAGS, allowed_tags, finding_in_scope
+from .protocol import CHECK_NAMES, TAGS, allowed_tags, finding_in_scope
 
 # Deliberately small, versioned proposals. Everything else is context-dependent.
 POLICY = "daydreaming-v1"
@@ -52,10 +52,10 @@ for code in PRIORITY.keys() | AUDIT.keys():
 
 
 def lane(code, tag):
-    """Static route for a dimension/tag pair. Auxiliary checks stay separate."""
+    """Static route for a dimension/tag pair. Production checks stay separate."""
     if tag not in allowed_tags(code):
         return "unsupported"
-    if code in AUXILIARY_NAMES or tag in PRIORITY.get(code, ()):
+    if code in CHECK_NAMES or tag in PRIORITY.get(code, ()):
         return "priority"
     return "audit" if tag in AUDIT.get(code, ()) else "conditional"
 

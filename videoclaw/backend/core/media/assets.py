@@ -20,11 +20,22 @@ def asset_drawing_prompt(category, template, style, brief, sources, variant):
         before, rest = template_text.split("<variant>", 1)
         variant_text, after = rest.split("</variant>", 1)
         template_text = before + (variant_text if variant else "") + after
-    return template_text.format(style=style, brief=brief if isinstance(brief, str) else json.dumps(brief, ensure_ascii=False),
-                                sources=json.dumps(sources, ensure_ascii=False))
+    # An entity name is a catalog key. In an image prompt a model often
+    # prints it as a caption under the subject. Retain the visual description.
+    if isinstance(brief, dict) and brief.get("description") and category in ("character", "prop"):
+        name = brief.get("name")
+        sources = ["Match the attached subject's identity, markings and proportions."
+                   if name and purpose == name + "的身份与外观" else purpose for purpose in sources]
+        brief = " ".join(str(brief[k]) for k in ("species", "description") if brief.get(k))
+    if not isinstance(brief, str):
+        brief = json.dumps(brief, ensure_ascii=False)
+    references = "\n".join(f"Reference {i}. {purpose}" for i, purpose in enumerate(sources, 1))
+    return template_text.format(style=style, brief=brief, sources=references).strip()
 
 
-def generated_review_prompt(category, evaluator, brief, style, *, selection=False):
+def generated_review_prompt(category, evaluator, brief, style, *, selection=False, links=()):
+    if links:
+        brief = dict(design=brief, physical_layout=links)
     checks = {
         "character": "Inspect the requested four views in order: frontal portrait, front full body, side full body and rear full body. Check visibility, anatomy, consistent scale and white background.",
         "setting": "Check the depicted setting, occupancy, scale, layout and visible overlays against the brief.",
@@ -32,6 +43,9 @@ def generated_review_prompt(category, evaluator, brief, style, *, selection=Fals
         "eval_frame": "Check the required instant, visible action, framing and contact relationships.",
         "eval_grid": "Read the panels in their specified order. Check each requested visible state and the transitions between panels."
     }
+    if links:
+        checks[category] += (" Inspect count and placement. The item specified by match appears once. "
+                             "For reserve, leave the item and substitutes out of this design.")
     output = ("Rank the attached candidates in attachment order, starting at 1. Return JSON with candidate "
               "(integer), usable (boolean), reason and remaining_issues (array). Choose the closest even if all have defects."
               if selection else
@@ -42,6 +56,11 @@ def generated_review_prompt(category, evaluator, brief, style, *, selection=Fals
 
 
 def image_limit(data):
+    if data.get("_keyframe_target") and "keyframe_limit" in data:
+        count = data["keyframe_limit"]
+        if type(count) is not int or not 1 <= count <= 5:
+            raise ValueError("keyframe_limit must be 1 through 5")
+        return count
     return 2 if data.get("production_gate") else 3
 
 
@@ -67,9 +86,33 @@ def approved_asset_versions(row):
     versions = [selected]
     records = row.get("records", {})
     selected_spec = records.get(selected, {}).get("signature")
+    from core.media.turnaround import eligible_sheet
     for path in row.get("versions", []):
+        if row.get("requires_four_views") and not eligible_sheet(row, path):
+            continue
         record = records.get(path, {})
         if (path != selected and record.get("signature") == selected_spec
                 and record.get("review", {}).get("is_acceptable") is True):
             versions.append(path)
     return versions
+
+
+def correction_request(data, row, category, key, model, paths, hashes, prompt, feedback):
+    """Edit a verified failed drawing when no authoritative image already conditions it."""
+    original = (model, paths, hashes, prompt)
+    editor = data.get("image_it2i_model")
+    if (paths or not editor or category not in ("setting", "prop", "character") or not feedback
+            or not row.get("versions")):
+        return original
+    previous = row["versions"][-1]
+    record = row.get("records", {}).get(previous, {})
+    review = record.get("review") or {}
+    if (record.get("signature") != key or review.get("is_acceptable") is not False
+            or review.get("review_error") or review.get("visual_constraint_failed")
+            or not review.get("suggested_fix") or not Path(previous).is_file()):
+        return original
+    digest = hashlib.sha256(Path(previous).read_bytes()).hexdigest()
+    if digest != record.get("sha256"):
+        return original
+    correction = render("character", "correct_design")
+    return editor, [previous], {previous: digest}, prompt + "\n" + correction

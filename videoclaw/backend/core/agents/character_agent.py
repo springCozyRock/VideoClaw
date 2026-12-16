@@ -17,6 +17,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from .base_agent import AgentInterface
 from prompts.loader import load_prompt
+from core.media.turnaround import check_views, record_legacy_sheet, verified_legacy_sheet
 
 logger = logging.getLogger(__name__)
 
@@ -116,9 +117,14 @@ class CharacterDesignerAgent(AgentInterface):
                           selected_path: str = "") -> dict:
         """构建单个素材的信息（含所有历史版本）"""
         versions = self._list_versions(sid, asset_type, asset_id)
-        if not selected_path and versions:
+        if asset_type == "characters":
+            if selected_path and (selected_path not in versions or not verified_legacy_sheet(selected_path)):
+                raise ValueError("所选角色版本没有通过四视图检查")
+            if not selected_path:
+                selected_path = next((p for p in reversed(versions) if verified_legacy_sheet(p)), "")
+        elif not selected_path and versions:
             selected_path = versions[-1]
-        status = "done" if selected_path or versions else "failed"
+        status = "done" if selected_path else "failed"
         return {
             "id": asset_id,
             "name": name,
@@ -175,15 +181,10 @@ class CharacterDesignerAgent(AgentInterface):
         """构建素材预览列表（含当前状态）用于前端实时显示"""
         preview = {"characters": [], "settings": []}
         for asset_id, info in chars_desc.items():
-            existing = self._list_versions(sid, 'characters', asset_id)
-            preview["characters"].append({
-                "id": asset_id,
-                "name": info.get("name", ""),
-                "description": info.get("description", ""),
-                "selected": existing[-1] if existing else "",
-                "versions": existing,
-                "status": "done" if existing else "pending",
-            })
+            item = self._build_asset_info(sid, "characters", asset_id, info.get("name", ""), info.get("description", ""))
+            if not item["selected"]:
+                item["status"] = "pending"
+            preview["characters"].append(item)
         for asset_id, info in sets_desc.items():
             existing = self._list_versions(sid, 'settings', asset_id)
             name = info.get("name", "") if isinstance(info, dict) else ""
@@ -218,6 +219,7 @@ class CharacterDesignerAgent(AgentInterface):
         video_ratio = "16:9"
         resolution = "2K"
         current_prompt = base_prompt
+        eval_result = rewrite_result = None
 
         for iteration in range(max_iterations):
             self._check_cancel()
@@ -248,6 +250,14 @@ class CharacterDesignerAgent(AgentInterface):
                 # VLM 评估
                 eval_result = self._evaluate_with_vlm(save_path, desc, asset_type, vlm_model)
 
+                if asset_type == "characters":
+                    try:
+                        eval_result = check_views(eval_result, candidate=save_path)
+                    except ValueError as exc:
+                        return asset_id, None, dict(review_error=str(exc), is_acceptable=False), rewrite_result
+                    if eval_result.get("suggested_fix"):
+                        eval_result["suggestion"] = eval_result["suggested_fix"]
+                    eval_result.pop("suggested_prompt", None)
                 score = eval_result.get('score', 0)
                 issues = eval_result.get('issues', [])
                 suggestion = eval_result.get('suggestion', '')
@@ -269,6 +279,8 @@ class CharacterDesignerAgent(AgentInterface):
 
                 # 检查是否需要重新生成
                 if is_acceptable:
+                    if asset_type == "characters":
+                        record_legacy_sheet(save_path, eval_result)
                     # 评估通过，返回结果
                     return asset_id, save_path, eval_result, rewrite_result
                 else:
@@ -280,6 +292,10 @@ class CharacterDesignerAgent(AgentInterface):
 
             except Exception as e:
                 logger.error(f"Asset gen failed for {asset_type} {name}({asset_id}): {e}")
+
+        if asset_type == "characters":
+            # Unverified historical versions cannot become the fallback selection.
+            return asset_id, None, eval_result, rewrite_result
 
         # 达到最大迭代次数，尝试使用 VLM 选择最佳图片
         logger.warning(f"[{asset_type}] {name} reached max iterations ({max_iterations}), trying VLM selection")
@@ -299,8 +315,8 @@ class CharacterDesignerAgent(AgentInterface):
         return (
             asset_id,
             save_path if os.path.exists(save_path) else None,
-            eval_result if 'eval_result' in locals() else None,
-            rewrite_result if 'rewrite_result' in locals() else None,
+            eval_result,
+            rewrite_result,
         )
 
     def _evaluate_with_vlm(self, image_path: str, description: str, asset_type: str, vlm_model: str = "qwen3.5-plus") -> dict:
@@ -313,7 +329,7 @@ class CharacterDesignerAgent(AgentInterface):
             if asset_type == 'characters':
                 eval_prompt = load_prompt('character', 'eval_character').format(
                     character_description=description
-                )
+                ) + '\n' + load_prompt('character', 'identity_requirements')
             else:
                 eval_prompt = load_prompt('setting', 'eval_setting').format(
                     setting_description=description
@@ -345,11 +361,11 @@ class CharacterDesignerAgent(AgentInterface):
             except:
                 pass
 
-            return {"score": 5, "issues": ["Review could not be parsed"], "is_acceptable": True}
+            return {"score": 5, "issues": ["Review could not be parsed"], "is_acceptable": asset_type != "characters"}
 
         except Exception as e:
             logger.warning(f"VLM evaluation failed: {e}")
-            return {"score": 5, "issues": [str(e)], "is_acceptable": True}
+            return {"score": 5, "issues": [str(e)], "is_acceptable": asset_type != "characters"}
 
     def _select_best_with_vlm(self, image_paths: List[str], name: str, description: str,
                                asset_type: str, species: str = "", vlm_model: str = "qwen3.5-plus") -> tuple:
@@ -652,7 +668,7 @@ class CharacterDesignerAgent(AgentInterface):
             all_tasks = []
             for asset_id, info in chars_desc.items():
                 existing = self._list_versions(sid, 'characters', asset_id)
-                if existing:
+                if any(verified_legacy_sheet(p) for p in existing):
                     continue
                 all_tasks.append(("characters", asset_id, info.get("name", ""), info.get("description", ""), info.get("species", "")))
 
@@ -752,12 +768,13 @@ class CharacterDesignerAgent(AgentInterface):
                 item["rewrite_result"] = rewrite_results["settings"][asset_id]
             settings_list.append(item)
 
-        # 图片生成完成即为阶段完成，用户选择图片只是更新数据
+        ready = all(row["selected"] for row in characters)
         return {
             "payload": {
                 "session_id": sid,
                 "characters": characters,
                 "settings": settings_list,
             },
-            "stage_completed": True,
+            "stage_completed": ready,
+            "requires_intervention": not ready,
         }

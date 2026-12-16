@@ -2,6 +2,7 @@
 
 | 项目 | 入口 |
 | --- | --- |
+| [视觉资产独立评估](visual_assets/README.md) | `videoclaw/backend/.venv/bin/python -m research.visual_assets --help` |
 | [LongVideoHarness 离线回放](harness_replay/README.md) | `PYTHONPATH=longvideoharness python3 -BS -m research.harness_replay` |
 | MSVBench | `scripts/msvbench/msvbench.sh` 和 `scripts/msvbench/msvbench-aligned.sh` |
 | DirectorBench | `scripts/directorbench/directorbench_public.sh` |

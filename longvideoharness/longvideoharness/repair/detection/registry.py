@@ -25,6 +25,7 @@ def register_findings(store,event):
             if current is None:
                 current = store.record("diagnostic_finding",key,
                     dict(dimension=result["dimension"],finding=f,evidence=cited,group=d["group"],
+                         **{k:d[k] for k in ("prompt_id","artefact","input_context") if k in d},
                          **({"problem_instance":problem} if problem else {})),
                     inputs=[event["seq"]])
             if problem:

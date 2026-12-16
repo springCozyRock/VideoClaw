@@ -1,0 +1,4 @@
+<staging>
+{{"use": "reserve"}}
+Show the empty location before movable story items are placed. Keep the specified furniture, fixed fittings and matched details at their intended size and position. Leave usable support surfaces clear for later staging. No placeholders, stand-ins or extra copies. Omit editorial overlays and notes. Keep explicitly scripted symbols or luminous markings anchored in the environment. Judge their position in the depicted world, not their brightness.
+</staging>

@@ -4,6 +4,7 @@ from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
 from api.logging_config import apply_access_log_setting, apply_log_level_setting
+from core.workflow.assistance import available as assistance_available
 from config import Config, CONFIG_PATH
 
 router = APIRouter(tags=["Configuration"])
@@ -16,6 +17,7 @@ class ConfigUpdateRequest(BaseModel):
 @router.get("/api/config")
 async def get_config():
     return {
+        "assistance_available": assistance_available(),
         "config": Config.as_dict(),
         "path": str(CONFIG_PATH),
     }

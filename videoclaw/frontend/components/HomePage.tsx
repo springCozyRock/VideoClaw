@@ -9,6 +9,7 @@ import {
   VIDEO_RATIOS,
   VIDEO_RESOLUTIONS,
   VIDEO_GENERATION_MODES, segmentModels,
+  assistanceLabels, type Assistance,
   type ProviderGroup,
   type VideoGenerationMode,
 } from '@/config/models';
@@ -35,6 +36,7 @@ export interface ProjectParams {
   video_first_frame_model: string;
   video_start_end_model: string;
   video_reference_model: string;
+  assistance?: Assistance;
   video_generation_mode: VideoGenerationMode;
   expand_idea?: boolean;
   enable_concurrency?: boolean;
@@ -117,6 +119,8 @@ export default function HomePage({ onStartProject, onResumeProject, onDeleteSess
   const [firstFrameVideoProviders, setFirstFrameVideoProviders] = useState<ProviderGroup[]>([]);
   const [startEndVideoProviders, setStartEndVideoProviders] = useState<ProviderGroup[]>([]);
   const [referenceVideoProviders, setReferenceVideoProviders] = useState<ProviderGroup[]>([]);
+  const [assistance, setAssistance] = useState<Assistance | ''>('');
+  const [assistanceAvailable, setAssistanceAvailable] = useState(false);
   const [segmentModel,setSegmentModel] = useState('wan3.0-video');
   const activeVideoModel = selectedVideoMode === 'segment' ? segmentModel :
     selectedVideoMode === 'start_end_frame'
@@ -185,6 +189,7 @@ export default function HomePage({ onStartProject, onResumeProject, onDeleteSess
         setSelectedVLM(models.vlm);
         setSelectedT2I(models.image_t2i);
         setSelectedI2I(models.image_it2i);
+        setAssistanceAvailable(data.assistance_available === true);
         setSelectedVideoMode(videoMode);
         setSelectedFirstFrameVideo(firstFrameModel);
         setSelectedStartEndVideo(startEndModel);
@@ -223,7 +228,11 @@ export default function HomePage({ onStartProject, onResumeProject, onDeleteSess
         : firstFrameVideoProviders;
 
   const setActiveVideoModel = (value: string) => {
-    if (selectedVideoMode === 'segment') { setSegmentModel(value); return; }
+    if (selectedVideoMode === 'segment') {
+      if (assistance === 'repair' && !value.startsWith('wan')) setAssistance('memory');
+      setSegmentModel(value);
+      return;
+    }
     if (selectedVideoMode === 'start_end_frame') {
       setSelectedStartEndVideo(value);
     } else if (selectedVideoMode === 'reference') {
@@ -254,6 +263,7 @@ export default function HomePage({ onStartProject, onResumeProject, onDeleteSess
       vlm_model: selectedVLM,
       image_t2i_model: selectedT2I,
       image_it2i_model: selectedI2I,
+      assistance: selectedVideoMode === 'segment' && assistance ? assistance : undefined,
       video_generation_mode: selectedVideoMode,
       video_first_frame_model: selectedFirstFrameVideo,
       video_start_end_model: selectedStartEndVideo,
@@ -733,7 +743,10 @@ export default function HomePage({ onStartProject, onResumeProject, onDeleteSess
                   <span className="text-gray-500 font-medium">视频生成方式</span>
                   <select
                     value={selectedVideoMode}
-                    onChange={e => setSelectedVideoMode(e.target.value as VideoGenerationMode)}
+                    onChange={e => {
+                      setAssistance('');
+                      setSelectedVideoMode(e.target.value as VideoGenerationMode);
+                    }}
                     className="bg-white border border-gray-200 rounded-lg px-2.5 py-2 text-gray-700 outline-none"
                   >
                     {VIDEO_GENERATION_MODES.map(item => (
@@ -757,6 +770,34 @@ export default function HomePage({ onStartProject, onResumeProject, onDeleteSess
                     ))}
                   </select>
                 </label>
+                {selectedVideoMode === 'segment' && (
+                  <label className="flex flex-col gap-1 col-span-2">
+                    <span className="text-gray-500 font-medium">长视频策略</span>
+                    <select
+                      value={assistance}
+                      onChange={e => setAssistance(e.target.value as Assistance | '')}
+                      className="bg-white border border-gray-200 rounded-lg px-2.5 py-2 text-gray-700 outline-none"
+                    >
+                      <option value="">跟随服务器</option>
+                      <option value="basic">{assistanceLabels.basic}</option>
+                      <option value="memory" disabled={!assistanceAvailable}>{assistanceLabels.memory}</option>
+                      <option value="repair" disabled={!assistanceAvailable || !segmentModel.startsWith('wan')}>
+                        {assistanceLabels.repair}（Wan）
+                      </option>
+                    </select>
+                    <span className="text-xs leading-5 text-gray-500" aria-live="polite">
+                      {assistance === 'repair'
+                        ? '沿用角色和场景状态，合片前检查整集。每段最多自动补拍一次，评审和补拍可能额外收费。'
+                        : assistance === 'memory'
+                          ? '根据前文补充角色造型和场景参考，不启用整集自动修复。'
+                          : assistance === 'basic'
+                            ? '沿用常规分段流程，关闭跨镜头记忆注入和整集自动修复。'
+                            : '沿用服务器的记忆、评审和修复设置。'}
+                      {!assistanceAvailable ? ' 服务器尚未启用记忆服务。' : ''}
+                      {assistance && ' 创建后策略固定。'}
+                    </span>
+                  </label>
+                )}
                 <label className="flex items-center gap-2 text-sm cursor-pointer select-none">
                   <input
                     type="checkbox"

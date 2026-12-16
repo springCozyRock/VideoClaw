@@ -13,6 +13,7 @@ from api.services.project_helpers import (
     make_progress_channel,
     stream_workflow_task,
 )
+from core.workflow.assistance import validate as validate_assistance
 from config import settings
 
 router = APIRouter(tags=["Workflow"])
@@ -111,6 +112,12 @@ async def start_project(req: ProjectStartRequest):
         "web_search": req.web_search if req.web_search is not None else False,
         "episodes": req.episodes if story or req.episodes is not None else 4,
     }
+    if req.assistance:
+        try:
+            validate_assistance(req.assistance, meta["video_generation_mode"], meta["video_model"])
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        meta["assistance"] = req.assistance
     if meta["video_generation_mode"] == "segment":
         if req.episode_target_duration_s is not None:
             meta["episode_target_duration_s"] = req.episode_target_duration_s
@@ -233,6 +240,7 @@ async def start_project(req: ProjectStartRequest):
             "video_first_frame_model": meta["video_first_frame_model"],
             "video_start_end_model": meta["video_start_end_model"],
             "video_reference_model": meta["video_reference_model"],
+            "assistance": meta.get("assistance"),
             "video_generation_mode": meta["video_generation_mode"],
             "video_model": meta["video_model"],
             "episodes": meta["episodes"],
@@ -328,6 +336,8 @@ async def update_models(session_id: str, request: Request):
     )
     try:
         return workflow_engine.update_session_meta(session_id, body if isinstance(body, dict) else {}, allowed_keys)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
     except KeyError:
         raise HTTPException(404, "Session not found")
 

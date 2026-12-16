@@ -40,6 +40,9 @@ def verified_case(batch, key):
 def episode_timing(canonical):
     # The published duration of a DirectorBench case is for its single film.
     seconds = canonical.get("original_record", {}).get("duration_sec")
+    # Published JSON contains both 60 and 60.0. Do not round fractional targets.
+    if isinstance(seconds, float) and seconds.is_integer():
+        seconds = int(seconds)
     return {"episode_target_duration_s": seconds} if seconds is not None else {}
 
 

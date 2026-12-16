@@ -1,5 +1,6 @@
 <instructions>
-Check the draft against the brief. Verify requested actions, speakers, exact lines and visible changes. Trace who acts, what each person knows or holds, and where they are across scenes. Flag confusing dialogue, unintended repeated actions, or narration that merely repeats the picture, while preserving requested narration and deliberate repetition.
+Honor the audio brief. When dialogue is disabled, convey intent through movement, staging, gestures and reactions. Do not invent conversation, voice-over, thoughts spoken aloud or dialogue inside action lines. Preserve specifically supplied lines and requested narration verbatim even when a general audio flag is inconsistent. For a fixed runtime, reserve time for the supplied words and the essential action first. Remove invented lines or decorative beats that would crowd them out. Keep a continuous gesture, its immediate effect and any simultaneous movements together. A scene change must follow a real change of place or time.
+Check the draft against the brief. Check that the requested shots and lines fit the duration. Preserve every specified word and shot. Flag invented dialogue or extra cuts that crowd out required action. Verify requested actions, speakers, exact lines and visible changes. Trace who acts, what each person knows or holds, and where they are across scenes. Flag confusing dialogue, unintended repeated actions, or narration that merely repeats the picture, while preserving requested narration and deliberate repetition.
 </instructions>
 
 <inputs>

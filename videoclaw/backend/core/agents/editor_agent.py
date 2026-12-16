@@ -67,8 +67,9 @@ class VideoEditorAgent(AgentInterface):
             
             memory = None
             if clips_list and any(c.get("best3_video") or c.get("film_review") for c in clips_list):
-                from core.harness_hooks import adapter_for, adaptive_enabled
-                memory = adapter_for(input_data) if adaptive_enabled(input_data) else None
+                from core.harness_hooks import adaptive_enabled
+                from integrations.longvideoharness.submission import runtime
+                memory = runtime(input_data) if adaptive_enabled(input_data) else None
             if clips_list:
                 ordered = sorted(clips_list,key=lambda c:(int(c.get("episode") or 1),int(c.get("index") or 0)))
                 if memory:
@@ -188,14 +189,21 @@ class VideoEditorAgent(AgentInterface):
                 )
 
         from core.harness_hooks import adapter_for
-        memory = adapter_for(input_data)
+        from integrations.longvideoharness.submission import mode, runtime
+        managed = input_data.get("video_generation_mode")=="segment" and mode(input_data)=="on"
+        memory = runtime(input_data) if managed else adapter_for(input_data)
+        usage = {}
         if memory:
             memory.assembly(final_results)
+            if managed:
+                from longvideoharness.repair.planning.attempt_budget import accounting
+                usage["draw_usage"] = accounting(memory.store)
         self._report_progress("后期制作", "成片完成", 100)
 
         return {
             "payload": {
                 "session_id": sid,
+                **usage,
                 "final_videos": final_results,
                 "final_video": final_results[0]["path"] if final_results else "",
             },

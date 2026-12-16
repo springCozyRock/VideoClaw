@@ -80,7 +80,7 @@ class Best3Test(TestCase):
         self.assertEqual(assembly_choice(self.store,clip),(b,"B"))
         self.assertEqual(assembly_choice(self.store,dict(clip,selected=c)),(c,"manual"))
 
-    def test_video_rounds_stop_at_two_and_assembly_uses_rank(self):
+    def test_no_repeat_of_failed_edit_and_no_unverified_replacement(self):
         from longvideoharness.diagnostics.repair.video_choices import schedule_video_choices
         from longvideoharness.adaptive import fingerprint
         baseline=str(self.root/"a.mp4")
@@ -95,7 +95,7 @@ class Best3Test(TestCase):
         ticket[1].result(timeout=5)
         done=Event()
         def rank(paths,criteria,store):
-            if len(paths)==3: done.set()
+            if len(paths)==2: done.set()
             return dict(best="B",resolved=False,reason="preserve geometry")
         def render(**kwargs):
             Path(kwargs["save_path"]).write_bytes(b"alternative")
@@ -106,10 +106,11 @@ class Best3Test(TestCase):
             self.assertTrue(done.wait(5))
             key=fingerprint(["s",version])
             cue(self.store,"video-choices",[key],lambda _:self.fail("unexpected work"))[1].result(timeout=5)
-            self.assertEqual(paid.call_count,2)
-            self.assertTrue(assembly_choice(self.store,clip)[0].endswith("_B.mp4"))
+            self.assertEqual(paid.call_count,1)
+            self.assertEqual(assembly_choice(self.store,clip)[0],baseline)
+            self.assertIsNone(self.store.latest("best3_video_render",key+"-C"))
             schedule_video_choices(self.memory,dict(segment_id="s"),clip,version,ticket,dict(video_model="wan-test"))
-            self.assertEqual(paid.call_count,2)
+            self.assertEqual(paid.call_count,1)
 
     def test_one_stochastic_retry_keeps_actual_request_and_stops_when_cause_unknown(self):
         from longvideoharness.diagnostics.repair.video_choices import schedule_video_choices
@@ -131,7 +132,7 @@ class Best3Test(TestCase):
         ticket[1].result(timeout=5)
         done=Event()
         def decision(*args):
-            if args[3]!=review: done.set()
+            done.set()
             return review,dict(action="retry_original_once")
         def render(**kw): Path(kw["save_path"]).touch()
         with mock.patch("longvideoharness.diagnostics.repair.video_choices.live_strategy",side_effect=decision),mock.patch(

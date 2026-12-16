@@ -50,9 +50,19 @@ class StageGateTest(TestCase):
             return reserve_round(self.h, str(n), f"{n}-B", "video", "test", [], segment="s1")
         with ThreadPoolExecutor(max_workers=6) as pool:
             results = list(pool.map(reserve, range(7)))
-        self.assertEqual(2, sum(fresh for _, fresh in results))
+        # Only one outstanding request per target, even with spare capacity.
+        self.assertEqual(1, sum(fresh for _, fresh in results))
+        from longvideoharness.repair.planning.video_candidates.round_reservation import settle_round
+        command = next(seq for seq, fresh in results if fresh)
         self.h = Harness(self.root)
         self.assertEqual((None, False), reserve(8))
+        settle_round(self.h, command, "B")
+        third, fresh = reserve(9)
+        self.assertTrue(fresh)
+        settle_round(self.h, third, "C")
+        self.assertEqual((None, False), reserve(10))
+        with self.assertRaises(ValueError):
+            reserve_round(self.h, "x", "x-B", "video", "test", [])
         n = next(i for i, (_, fresh) in enumerate(results) if fresh)
         self.assertEqual((results[n][0], False), reserve(n))
         self.assertTrue(reserve_round(self.h, "s2", "s2-B", "video", "test", [], segment="s2")[1])

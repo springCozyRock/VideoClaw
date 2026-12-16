@@ -22,13 +22,13 @@ class FilmDispatch(TestCase):
     def test_concurrent_reservations_duplicate_and_restart(self):
         def reserve(i):
             key=str(i)
-            return film.choices.reserve_round(self.store,key,key+"-B","p","prompt",[],film="episode-1")
+            return film.choices.reserve_round(self.store,key,key+"-B","p","prompt",[],segment=key,film="episode-1")
         with ThreadPoolExecutor(max_workers=12) as pool:
             results=list(pool.map(reserve,list(range(12))*2))
         self.assertEqual(5,sum(fresh for seq,fresh in results))
         self.store=Harness(self.root)
         self.assertEqual((None,False),reserve(20))
-        self.assertEqual((None,False),film.choices.reserve_round(self.store,"x","x-B","p","prompt",[],film="episode-2",limit=0))
+        self.assertEqual((None,False),film.choices.reserve_round(self.store,"x","x-B","p","prompt",[],segment="x",film="episode-2",limit=0))
 
     def test_audit_incident_replay(self):
         review=self.store.record("cue_output_review","r",dict(targets=[dict(id="a"),dict(id="b")]))

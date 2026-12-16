@@ -8,6 +8,7 @@
 | 服务 | `backend/api_server.py`、`backend/api/app.py` |
 | 编排、会话 | `backend/core/orchestrator.py`、`backend/core/workflow/` |
 | 生产与素材 | `backend/core/agents/`、`backend/core/production.py`、`backend/core/production_media.py`、`backend/core/media/` |
+| 逐段导演 | [分镜恢复、生成模式和用量统计](backend/docs/director.md) |
 | 批处理 | `backend/benchmark_case.py`、`backend/production_batch.py` |
 | 制作记忆与修复 | `backend/core/harness_hooks.py`、`backend/integrations/longvideoharness/` |
 | OpenClaw | [SKILL.md](openclaw/SKILL.md) 和 [调用说明](openclaw/references/) |

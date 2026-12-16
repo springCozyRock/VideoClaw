@@ -42,26 +42,45 @@ class ProductionServices:
         return directory
 
     def generate_reference(self,job,edit,resume):
+        from longvideoharness.repair.planning.attempt_budget import reserve, close, lookup
         folder = self.directory(job,"image")
+        source = self.store.get(edit["source"])["data"]
+        target = edit.get("look") or source.get("look") or "reference/"+source["sha256"]
+        operation = "reference/"+job["key"]
         if resume:
+            known = lookup(self.store, "image", target, operation)
             for path in sorted(folder.glob("*")):
                 try:
                     with Image.open(path) as image:
                         image.verify()
                     with Image.open(path) as image:
                         image.load()
-                    return str(path.resolve())
                 except (OSError, ValueError, SyntaxError):
                     continue
+                if known:
+                    slot, _, settled = known
+                    if not settled:
+                        close(self.store, slot, path=path.resolve())
+                    elif (settled["state"] != "rendered"
+                          or Path(settled["path"]).resolve() != path.resolve()):
+                        continue
+                return str(path.resolve())
             return None
         data = job["data"]["settings"]
-        source = self.store.get(edit["source"])["data"]
         if sha256(Path(source["media"]).read_bytes()).hexdigest()!=source["sha256"]:
             raise ValueError("Repair source image has changed")
+        change = sha256((source["sha256"]+edit["prompt"]).encode()).hexdigest()
+        slot,fresh = reserve(self.store,"image",target,operation,origin="missing_reference",
+                            history=1,limit=3,change=change,inputs=[edit["source"]])
+        if not fresh:
+            return None
         paths = ImageClient(dashscope_api_key=project_dashscope_key()).generate_image(
             prompt=edit["prompt"],image_paths=[source["media"]],model=data["image_it2i_model"],
             save_dir=str(folder),session_id=data["session_id"],video_ratio=data.get("video_ratio","16:9"),resolution="2K")
-        return str(Path(paths[0]).resolve()) if paths else None
+        if not paths or not Path(paths[0]).is_file():
+            return None
+        close(self.store, slot, path=Path(paths[0]).resolve())
+        return str(Path(paths[0]).resolve())
 
     def reselect(self,job,event):
         d=job["data"]
@@ -91,13 +110,24 @@ class ProductionServices:
         final=folder/"segment.mp4"
         pending=folder/"download.mp4"
         key=job["key"]
+        from longvideoharness.repair.planning.attempt_budget import reserve, close
         attempt=self.store.latest("video_attempt",key)
+        marker=self.store.latest("reference_reservation",key)
+        slot=self.store.get(marker)["data"]["slot"] if marker else None
         if attempt:
+            resume=True
             request=self.store.get(attempt)["data"].copy()
             prompt=request.pop("prompt")
             final=Path(request.pop("save_path"))
             params=request
         else:
+            if resume:
+                return None
+            slot,fresh=reserve(self.store,"video",d["segment"]["segment_id"],"reference/"+key,
+                               origin="missing_reference",limit=2,inputs=[event["seq"]],seconds=params.get("duration"))
+            if not fresh:
+                return None
+            self.store.record("reference_reservation",key,dict(slot=slot),inputs=[slot])
             attempt=self.store.record("video_attempt",key,dict(params,save_path=str(final),prompt=prompt),
                                       inputs=[event["seq"],self.store.latest("segment_render",key)])
         def receipt(task_id):
@@ -113,6 +143,7 @@ class ProductionServices:
                 with capture_repair_receipt(receipt):
                     client.generate_video(prompt=prompt,save_path=str(pending),**params)
             pending.replace(final)
+        close(self.store,slot,path=final)
         seg=d["segment"]
         native=dict(segment_id=seg["segment_id"],scene_id=seg["scene_id"],mode=seg["generation_mode"],params=params,
                     original_prompt=prompt,submitted_prompt=prompt,rewrite=None,

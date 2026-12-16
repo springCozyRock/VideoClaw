@@ -56,6 +56,8 @@ def decide(problem, *, selected_version, review=None, required=False, applicable
     tags = "attribution_tags" if problem.get("dimension_id") else "check_tags"
     finding = dict(attribution_tags=problem.get(tags), severity=problem.get("severity"))
     route = triage(code, finding, required=required) if code else "unsupported"
+    if not code and problem.get("source") == "director" and problem.get("expected"):
+        route = "priority"
     pid, version = problem.get("problem_id"), problem.get("artifact_version_id")
     plan = intervention
 
@@ -107,7 +109,7 @@ def decide(problem, *, selected_version, review=None, required=False, applicable
             or plan.target_seq <= 0 or plan.target_seq not in lineage
             or not all(isinstance(s, str) and s.strip() for s in (plan.hypothesis, plan.change, plan.preserve, plan.verify))):
         return result("collect_evidence", "unbound_or_incomplete_plan")
-    if plan.action in ("patch_shot", "reuse_material", "recompile_context"):
+    if plan.action in ("patch_shot", "reuse_material", "recompile_context", "rebind_material", "reassemble"):
         return result(plan.action, "verify_upstream_before_render", plan.target_seq)
     if plan.action not in ("repair_image", "repair_video", "retry_original_once"):
         return result("stop", "unknown_action")

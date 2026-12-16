@@ -4,7 +4,11 @@ from copy import deepcopy
 from math import ceil, isclose, isfinite
 
 from prompts.loader import load_prompt
-from core.production_speech import speech_item, attributed_words, narrative_text, quote_options, resolve_utterance, speech_floor_ms, visual_contains_speech
+from core.media.ownership import bind_shared_details
+from core.segment_planning import action_floor_ms, has_duration_evidence, pack_segments
+from core.storyboard_contract import bind_shots, unique_fields
+from core.director import advance_scene, bind_performers, check_exit_state, direction_context, route
+from core.production_speech import split_long_turns, speech_item, attributed_words, narrative_text, quote_options, resolve_utterance, speech_floor_ms, visual_contains_speech
 
 MODES = ("fflf2v", "multiref2v", "keyframe2v", "grid2v")
 MODELS = {
@@ -21,18 +25,18 @@ def render(category, template, **values):
     })
 
 
-def read_json(value):
+def read_json(value, *, unique=False):
     text = str(getattr(value, "content", value)).strip()
     if text.startswith("```") and text.endswith("```"):
         text = text.split("\n", 1)[1][:-3]
-    return json.loads(text)
+    return json.loads(text, object_pairs_hook=unique_fields if unique else None)
 
 
 def ask(agent, data, category, template, **values):
     from models.llm_client import LLM
     result = agent._cancellable_query(LLM(), render(category, template, **values),
                                       model=data["llm_model"], task_id=data["session_id"], safe_content=False)
-    return read_json(result)
+    return read_json(result, unique=template == 'segment_design')
 
 
 def catalog(meta):
@@ -50,6 +54,8 @@ def catalog(meta):
                                    look=look["name"], description=look["description"],
                                    species=entity.get("species",""), evidence=look.get("evidence",""),
                                    base=entity["base_look_id"] if n else None)
+                if "prop_links" in look or "prop_links" in entity:
+                    assets[key]["prop_links"] = deepcopy(look.get("prop_links", entity.get("prop_links", [])))
     return assets
 
 
@@ -125,7 +131,7 @@ def check_performance(shot):
             raise ValueError(f"{uid}: supply one to three performance_beats or omit this field")
         phases = ("opening", "middle", "closing")
         required = {"phase", "actor", "action", "visible_result"}
-        allowed = required | {"cue"}
+        allowed = required | {"cue", "actor_look_id"}
         order = []
         for beat in beats:
             if not isinstance(beat, dict) or not required <= beat.keys() <= allowed or any(
@@ -194,16 +200,19 @@ def batch_cache(data):
     from core.production_media import safe_key
     if data.get("_cache_production_steps"):
         folder = Path("code/result") / "production_steps" / safe_key(data["session_id"])
+        if data.get("_interactive_storyboard"):
+            folder = folder / "storyboard"
         folder.mkdir(parents=True, exist_ok=True)
         return folder
     return None
 
 
-def validated_ask(agent, data, template, validate, *, category="storyboard", image_paths=(), **values):
+def validated_ask(agent, data, template, validate, *, category="storyboard", image_paths=(), trace=None, **values):
     import hashlib
-    from pathlib import Path
     from core.production_media import save_record
     cache = None
+    if trace is not None:
+        trace.update(attempts=0, cache_hit=False)
     folder = batch_cache(data)
     if folder and not image_paths:
         fingerprint = [render(category, template, **values), data.get("llm_model")]
@@ -211,10 +220,21 @@ def validated_ask(agent, data, template, validate, *, category="storyboard", ima
         cache = folder / (key + ".json")
         cache.parent.mkdir(parents=True, exist_ok=True)
         if cache.exists():
-            return validate(json.loads(cache.read_text()))
-    answer = None
+            try:
+                validated = validate(json.loads(cache.read_text(), object_pairs_hook=unique_fields))
+            except (ValueError, KeyError, TypeError, IndexError, AttributeError, OverflowError):
+                # Only replace the bad entry once we have another validated response.
+                if trace is not None:
+                    trace["invalid_cache"] = True
+            else:
+                if trace is not None:
+                    trace["cache_hit"] = True
+                return validated
     limit = 2 if data.get("production_gate") else 3
     for attempt in range(limit):
+        answer = None
+        if trace is not None:
+            trace["attempts"] = attempt + 1
         try:
             if image_paths:
                 from core.production_media import review_json
@@ -223,12 +243,15 @@ def validated_ask(agent, data, template, validate, *, category="storyboard", ima
                 agent._check_cancel()
             else:
                 result = ask(agent,data,category,template,**values)
-            answer = result
+            # Validators attach script data and project timing. Replay the raw answer only.
+            answer = deepcopy(result)
             result = validate(result)
             if cache:
                 save_record(cache,answer)
             return result
-        except (KeyError, TypeError, IndexError, ValueError) as exc:
+        except (KeyError, TypeError, IndexError, ValueError, AttributeError, OverflowError) as exc:
+            if answer is None and isinstance(exc, (AttributeError, OverflowError)):
+                raise  # A client failure is not a correctable direction.
             if data.get("production_gate"):
                 from core.production_gate import note
                 note(data,"structured_validation",template,dict(attempt=attempt+1,
@@ -361,12 +384,14 @@ def plan_episode(agent, data, episode, script, caps):
                 raise ValueError(f"分镜解析未覆盖剧本全部行：{sid}")
             for unit in units:
                 unit["paragraph_id"] = scene["line_paragraph_ids"][unit["line_number"]-1]
+        raw_lines = scene["content"].splitlines()
+        if "shot_ids" not in scene:
+            units = split_long_turns(agent, units, raw_lines, caps["max_seconds"])
         if not units or sid in source_scenes:
             raise ValueError(f"场次为空或编号重复 {sid}")
         by_id = {u["unit_id"]:u for u in units}
         source_scenes[sid] = scene, by_id
         items = []
-        raw_lines = scene["content"].splitlines()
         for u in units:
             # An explicitly tagged action can contain a colon in prose.
             raw = raw_lines[u["line_number"]-1].lstrip()
@@ -377,6 +402,8 @@ def plan_episode(agent, data, episode, script, caps):
                               speech_floor_s=speech_floor_ms(u["speech"]) / 1000,
                               quote_options=[dict(quote_index=i, text=q) for i,q in enumerate(
                                   quote_options(narrative_text(u["text"])), start=1)], spoken_line=u["spoken_line"], speech=u["speech"], is_entry=u["is_entry"]))
+            if "visible_cast" in u:
+                items[-1]["visible_cast"] = u["visible_cast"]
             expected.append((sid,u["unit_id"]))
         planner_scenes.append(dict(scene_id=sid, location=scene.get("location",scene.get("setting_id","")),
                                    time=scene.get("time",""), units=items))
@@ -395,6 +422,10 @@ def plan_episode(agent, data, episode, script, caps):
         if not lo <= seconds <= hi:
             raise EpisodeTimingConflict(f"本集要求 {seconds} 秒，按原文单元、场界及所选模型只能排在 {lo}–{hi} 秒内")
     check_bounds(target)
+    if target is not None:
+        spoken_ms = sum(speech_floor_ms(source_scenes[s][1][u]["speech"]) for s, u in expected)
+        if spoken_ms > target * 1000:
+            raise EpisodeTimingConflict(f"本集要求 {target} 秒，仅已标注原声就至少需要 {spoken_ms/1000:.2f} 秒。")
 
     def validate(answer):
         seconds = answer["episode_target_duration_s"]
@@ -402,7 +433,7 @@ def plan_episode(agent, data, episode, script, caps):
             raise ValueError(f"The specified target is {target} seconds")
         if target is None and seconds is not None:
             evidence = answer.get("duration_evidence")
-            if not isinstance(evidence,str) or not evidence.strip() or evidence not in brief:
+            if not isinstance(evidence,str) or evidence not in brief or not has_duration_evidence(evidence):
                 raise ValueError("Quote the explicit duration instruction for this episode, or use null if none was specified")
         check_bounds(seconds)
         if answer.get("timing_conflict"):
@@ -421,7 +452,9 @@ def plan_episode(agent, data, episode, script, caps):
             if not p["unit_ids"] or type(d) is not int or not caps["min_seconds"] <= d <= caps["max_seconds"]:
                 raise ValueError("Every segment needs source units and an integer duration within model limits")
             for row in p.get("embedded_speech", []):
-                uid, speaker = row["unit_id"], row["speaker"]
+                uid, speaker = row["unit_id"], row.get("speaker")
+                if row.get("kind") == "narration" and (speaker is None or isinstance(speaker, str) and not speaker.strip()):
+                    speaker = "Narrator"
                 if uid not in p["unit_ids"]:
                     raise ValueError(f"{p['scene_id']}: speech assigned to {uid!r} must belong to its segment. "
                                      f"Use these local unit IDs: {p['unit_ids']}. Match each quote to its source unit.")
@@ -457,16 +490,17 @@ def plan_episode(agent, data, episode, script, caps):
                 if pos < 0:
                     raise ValueError(f"Missing original speech in {sid}/{uid}: {words}")
                 cursor = pos + len(words)
-        floors = {}
+        floors, speech = {}, {}
         for sid, uid in expected:
             unit = source_scenes[sid][1][uid]
             lines = unit["speech"] or audio.get((sid, uid), [])
+            speech[sid, uid] = lines
             ms = speech_floor_ms(lines)
             if ms > 1000 * caps["max_seconds"]:
                 raise EpisodeTimingConflict(
                     f"{sid}/{uid} 原声至少需要 {ms / 1000:.2f} 秒，单段上限 {caps['max_seconds']} 秒。"
                     f"请在自然句界拆分该剧本单元：{' '.join(item['text'] for item in lines)}")
-            floors[sid, uid] = ms or (1000 if seconds is None else 1)
+            floors[sid, uid] = ms or action_floor_ms(seconds)
         estimate = sum(floors.values()) / 1000
         if seconds is not None and estimate > seconds:
             busiest = max(floors, key=floors.get)
@@ -474,48 +508,16 @@ def plan_episode(agent, data, episode, script, caps):
                 f"本集要求 {seconds} 秒，原声及无声镜头至少需要 {estimate:.2f} 秒。"
                 f"最长单元 {busiest} 需要 {floors[busiest] / 1000:.2f} 秒。")
 
-        # Split overloaded groups at original unit boundaries, preserving the chosen words.
-        timed = []
-        required = []
-        for plan in plans:
-            sid = plan["scene_id"]
-            groups = []
-            ids, load = [], 0
-            for uid in plan["unit_ids"]:
-                ms = floors[sid, uid]
-                if load + ms > 1000 * caps["max_seconds"]:
-                    groups.append((ids, load))
-                    ids, load = [], 0
-                ids.append(uid)
-                load += ms
-            groups.append((ids, load))
-            for ids, load in groups:
-                minimum = max(caps["min_seconds"], ceil(load / 1000))
-                required.append(minimum)
-                if len(groups) == 1:
-                    timed.append(dict(plan, target_duration_s=max(minimum, plan["target_duration_s"])))
-                else:
-                    timed.append(dict(plan, unit_ids=ids, target_duration_s=minimum,
-                                      embedded_speech=[v for v in plan.get("embedded_speech", [])
-                                                       if v["unit_id"] in ids]))
-        if seconds is not None:
-            if sum(required) > seconds:
-                raise ValueError(f"These segment boundaries need {sum(required)} seconds for the original lines. "
-                                 f"Regroup adjacent units within scenes to meet the {seconds}-second target.")
-            excess = sum(p["target_duration_s"] for p in timed) - seconds
-            for index in sorted(range(len(timed)), key=lambda i: timed[i]["target_duration_s"] - required[i], reverse=True):
-                if excess <= 0:
-                    break
-                p = timed[index]
-                take = min(excess, p["target_duration_s"] - required[index])
-                p["target_duration_s"] -= take
-                excess -= take
-        plans = timed
+        plans = pack_segments(plans, source_scenes, floors, caps, seconds, speech,
+                              data.get("voice_references"), brief)
         return plans, seconds, audio
 
     plans, seconds, audio = validated_ask(agent,data,"segment_plan",validate,capabilities=caps,
         scene=dict(episode_number=episode["episode_number"], episode_count=len(script.get("episode_plan") or script.get("episodes") or [episode]),
-                   target_duration_s=target, user_brief=brief), scenes=planner_scenes)
+                   target_duration_s=target, user_brief=brief,
+                   duration_policy=("Use natural timing. Return null for episode_target_duration_s."
+                                    if target is None and not has_duration_evidence(brief)
+                                    else "Use the explicit episode duration only.")), scenes=planner_scenes)
     for (sid,uid),pairs in audio.items():
         unit = source_scenes[sid][1][uid]
         unit["speech"] = pairs
@@ -525,7 +527,10 @@ def plan_episode(agent, data, episode, script, caps):
 
 def design_episode(agent, data, episode, script, prior):
     caps = capabilities(data)
-    segments, checks = [], {}
+    segments, checks, planning = [], {}, {}
+    # Checkpoint only the storyboard stage. Other interactive LLM calls keep their policy.
+    if "_cache_production_steps" not in data and data.get("session_id"):
+        data = dict(data, _cache_production_steps=True, _interactive_storyboard=True)
     paragraphs = episode.get("paragraphs")
     if paragraphs:
         episode = dict(episode, scenes=screenplay_scenes(agent, data, episode, script["asset_catalog"]))
@@ -538,7 +543,11 @@ def design_episode(agent, data, episode, script, prior):
         from longvideoharness.diagnostics.repair.cues import forecast, text_ticket, apply_text
         art = dict(agent._session_artifacts(data),script_generation=script)
     tickets = []
+    scene_state = {}
     for p in plans:
+        boundary = p.get("break_before")
+        if boundary or (segments and segments[-1]["scene_id"] != p["scene_id"]):
+            scene_state.clear()
         scene, by_id = source_scenes[p["scene_id"]]
         group = [dict(by_id[k], speech_floor_s=speech_floor_ms(by_id[k]["speech"]) / 1000)
                  for k in p["unit_ids"]]
@@ -556,23 +565,13 @@ def design_episode(agent, data, episode, script, prior):
             assets = {k: a for k, a in assets.items() if a["group"] != "characters" or a["entity_id"] in ids}
             scene_info.update(cast_ids=sorted(ids), assets=list(assets))
         duration = p["target_duration_s"]
+        if boundary:
+            scene_info["break_before"] = boundary
+        scene_info["shot_slots"] = {uid: {} for uid in p["unit_ids"]}
+        scene_info["direction"] = direction_context(segments, plans, by_id, assets, caps["model"], scene_state)
         n,ep = len(segments)+1,episode["episode_number"]
         def validate_segment(seg):
-            if isinstance(seg, list) and len(seg) == 1:
-                seg = seg[0]
-            if isinstance(seg, dict) and "shots" not in seg:
-                nested = [v for v in seg.values() if isinstance(v,dict) and "shots" in v and "visual_plan" in v]
-                if len(nested) == 1:
-                    seg = nested[0]
-            if not isinstance(seg, dict) or not isinstance(seg.get("shots"), list):
-                raise ValueError("Return a storyboard object with a nonempty shots array covering every unit_id")
-            for field in ("first_frame", "last_frame", "keyframes", "panels", "reading_order", "sources"):
-                if field in seg and field not in seg["visual_plan"]:
-                    seg["visual_plan"][field] = seg.pop(field)
-            returned = [shot.get("unit_id") for shot in seg["shots"]]
-            if returned != p["unit_ids"]:
-                raise ValueError(f"Return one shot for each of {p['unit_ids']} in that order, got {returned}. "
-                                 "Put any extra grid panels inside visual_plan.panels.")
+            seg = bind_shots(seg, p["unit_ids"])
             for shot in seg["shots"]:
                 unit = by_id[shot["unit_id"]]
                 if paragraphs:
@@ -592,7 +591,7 @@ def design_episode(agent, data, episode, script, prior):
             budget_ms = duration * 1000
             total = sum(durations)
             proposed = [weight * budget_ms / total for weight in durations]
-            minimum = [speech_floor_ms(shot["speech"]) or (1000 if target is None else 1)
+            minimum = [speech_floor_ms(shot["speech"]) or action_floor_ms(target)
                        for shot in seg["shots"]]
             spare = budget_ms - sum(minimum)
             if spare < 0:
@@ -610,11 +609,23 @@ def design_episode(agent, data, episode, script, prior):
                        total_duration=duration, scene_id=scene["scene_id"], model=caps["model"],
                        location=next(a["name"] for a in assets.values() if a["group"]=="settings"),
                        characters=list(dict.fromkeys(a["name"] for a in assets.values() if a["group"]=="characters")))
+            seg["beat_starts"] = p["beat_starts"]
+            if boundary:
+                seg["break_before"] = boundary
+                if boundary["kind"] == "time_jump":
+                    seg["time_jump"] = True
+            check_exit_state(seg, assets)
+            route(seg, group, data)
             check_design(seg,group,assets,caps)
             bind_character_sources(seg, assets)
+            bind_shared_details(seg["visual_plan"]["sources"], assets)
+            bind_performers(seg, script["asset_catalog"])
             return seg
-        seg = validated_ask(agent,data,"segment_design",validate_segment,duration=duration,scene=scene_info,
+        trace = {}
+        seg = validated_ask(agent,data,"segment_design",validate_segment,trace=trace,duration=duration,scene=scene_info,
                             assets=assets,units=group,capabilities=caps,style=script.get("visual_style") or data.get("style",""))
+        advance_scene(scene_state, seg, script["asset_catalog"])
+        planning[seg["segment_id"]] = trace
         checks[seg["segment_id"]] = group,assets
         segments.append(seg)
         if cues:
@@ -631,12 +642,28 @@ def design_episode(agent, data, episode, script, prior):
         context["memory_context"] = evidence
         review_key = str(episode["episode_number"])
         request_seq = memory.store.record("review_request",review_key,
-            dict(prompt=render("storyboard","staging_continuity",context=context), memory_context=evidence,
+            dict(prompt=render("storyboard","staging_continuity",context=context,validation_feedback=""), memory_context=evidence,
                  model=data["llm_model"]), inputs=parents)
+    from integrations.longvideoharness import submission
+    if submission.mode(data) == "on":
+        from longvideoharness.repair.planning.upstream import check_storyboard
+        repair_store = submission.runtime(data).store
+        check_storyboard(repair_store, segments, False, phase="before_continuity")
     if data.get("production_gate"):
         from core.production_gate import storyboard
         context["detected_problems"] = storyboard(data,segments)
-    review = ask(agent,data,"storyboard","staging_continuity",context=context)
+    def validate_review(review):
+        if (not isinstance(review, dict) or not isinstance(review.get("issues"), list)
+                or not isinstance(review.get("patches"), list)):
+            raise ValueError("Return an object with issues and patches arrays.")
+        for patch in review["patches"]:
+            if (not isinstance(patch, dict) or not isinstance(patch.get("path"), list)
+                    or not patch["path"] or "segment_id" not in patch or "value" not in patch):
+                raise ValueError("Each patch needs a segment_id, a nonempty path array and a value.")
+        return review
+
+    review = validated_ask(agent, data, "staging_continuity", validate_review,
+                           context=context, validation_feedback="")
     if memory:
         decision = memory.store.record("review_response",review_key,review,inputs=[request_seq])
     issues = list(review["issues"])
@@ -663,6 +690,8 @@ def design_episode(agent, data, episode, script, prior):
     if cues:
         segments = [apply_text(memory,s,text_ticket(memory,s,art))[0] if s != verified[s["segment_id"]]
                     else s for s in segments]
+    if submission.mode(data) == "on":
+        check_storyboard(repair_store, segments, True, phase="after_continuity")
     if memory:
         boards=[memory.segment(seg, selected, "reviewed", script_seq=script_seq, decision=decision)[0] for seg in segments]
         if cues:
@@ -673,7 +702,7 @@ def design_episode(agent, data, episode, script, prior):
         note(data,"storyboard_selection",str(episode["episode_number"]),dict(review=review,remaining=issues))
         if review["patches"]:
             storyboard(data,segments)
-    return dict(episode_number=episode["episode_number"],episode_title=episode["act_title"],segments=segments,issues=issues,
+    return dict(episode_number=episode["episode_number"],episode_title=episode["act_title"],segments=segments,issues=issues,planning=planning,
                 **({"scenes":[{k:v for k,v in scene.items() if k not in ("content","line_paragraph_ids")}
                               for scene in episode["scenes"]]} if paragraphs else {}),
                 target_duration_s=target, planned_duration_s=sum(seg["total_duration"] for seg in segments))

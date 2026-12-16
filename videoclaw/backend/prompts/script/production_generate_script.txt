@@ -1,4 +1,5 @@
 <instructions>
+Honor the audio brief. When dialogue is disabled, convey intent through movement, staging, gestures and reactions. Do not invent conversation, voice-over, thoughts spoken aloud or dialogue inside action lines. Preserve specifically supplied lines and requested narration verbatim even when a general audio flag is inconsistent. For a fixed runtime, reserve time for the supplied words and the essential action first. Remove invented lines or decorative beats that would crowd them out. Keep a continuous gesture, its immediate effect and any simultaneous movements together. A scene change must follow a real change of place or time.
 Write the screenplay, scene locations, dialogue and narration in the user's requested language. Otherwise follow the source story or creative brief. Honor language instructions for individual speakers and narration separately. Use numbered Markdown headings (## 1, ## 2) in any language. The cast line may contain names in square brackets. Keep supplied names, filenames and verbatim quotations in their original spelling.
 
 Write a filmable script for the supplied genre, audience, duration and style.
@@ -22,7 +23,7 @@ Style: {style}
 1. Output exactly {episodes} episodes as script text.
 2. Number headings from ## 1.
 3. Start each scene with **1-1 Day Ext Location** using the actual episode, scene, time and setting, followed by the cast names in square brackets.
-4. Use 25–30 action or dialogue lines per episode.
+4. Fit the supplied timing and shot count. Write one action line for a connected physical beat, including its response. Keep each spoken turn separate. Split long monologues at sentence boundaries without changing wording. Leave room for actions and pauses at natural speaking speed. Omit filler dialogue, extra characters and incidental cutaways.
 5. Start action lines with <action>.
 6. Format dialogue as Speaker (delivery): words.
 7. Reuse established location names.

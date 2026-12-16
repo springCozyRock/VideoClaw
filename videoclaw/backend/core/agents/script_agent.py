@@ -181,9 +181,19 @@ class ScriptWriterAgent(AgentInterface):
     async def _production_acts(self, data, text, count):
         from core.production import bind_scenes, validated_ask
         numbered = "\n".join(f"{i} {line}" for i, line in enumerate(text.splitlines(), 1))
+        def validate(acts):
+            from core.agents.storyboard_agent import StoryboardAgent
+            episodes = bind_scenes(text, acts, None, count)
+            for episode in episodes:
+                for scene in episode["scenes"]:
+                    _, units = StoryboardAgent._annotate_episode_script(scene["content"], [], [])
+                    if not units:
+                        raise ValueError(f"{scene['scene_id']} has no playable line. Keep headings and cast with their action.")
+            return episodes
+
         return await asyncio.to_thread(
             validated_ask, self, data, "production_acts",
-            lambda acts: bind_scenes(text, acts, None, count), category="script",
+            validate, category="script",
             episodes=count, script_text=numbered, catalog={},
         )
 
@@ -485,6 +495,10 @@ class ScriptWriterAgent(AgentInterface):
             loop = asyncio.get_running_loop()
 
             async def _trim_script_if_needed(script_text: str, phase: str) -> str:
+                # Segment mode schedules the complete screenplay by actual speech
+                # and model time. A fixed line quota can delete required beats.
+                if segment_mode:
+                    return script_text
                 trimmed = script_text
                 for attempt in range(2):
                     stats = self._script_length_stats(trimmed)
@@ -541,7 +555,14 @@ class ScriptWriterAgent(AgentInterface):
             else:
                 # 1. Generate full script
                 _log_progress(10, "正在生成完整剧本文本初稿...")
-                prompt = main_prompt("generate_script").format(idea=idea, style=style, episodes=episodes)
+                script_brief = idea
+                if segment_mode:
+                    from core.production_speech import requested_speech
+                    lines = requested_speech(idea)
+                    if lines:
+                        script_brief += "\n" + load_prompt("script", "production_spoken_lines").format(
+                            lines=json.dumps(lines, ensure_ascii=False))
+                prompt = main_prompt("generate_script").format(idea=script_brief, style=style, episodes=episodes)
 
                 full_script_text = await loop.run_in_executor(None, self._cancellable_query, llm, prompt, [], llm_model, False, sid, web_search)
                 logger.info(f"[ScriptWriter] Initial script generated ({len(full_script_text)} chars)")
@@ -549,7 +570,7 @@ class ScriptWriterAgent(AgentInterface):
                 full_script_text = await _repair_episode_count_if_needed(full_script_text, "初稿")
 
                 _log_progress(20, "正在审阅和修订剧本...")
-                full_script_text = await review_and_revise(full_script_text, idea, llm, llm_model, sid, web_search)
+                full_script_text = await review_and_revise(full_script_text, script_brief, llm, llm_model, sid, web_search)
                 logger.info(f"[ScriptWriter] Final script generated ({len(full_script_text)} chars)")
                 full_script_text = await _trim_script_if_needed(full_script_text, "优化后")
                 full_script_text = await _repair_episode_count_if_needed(full_script_text, "优化后")

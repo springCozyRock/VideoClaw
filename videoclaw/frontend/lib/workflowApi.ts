@@ -1,3 +1,5 @@
+import type { Assistance } from '@/config/models';
+
 /**
  * 工作流 API 客户端
  */
@@ -266,6 +268,7 @@ export function subscribePipelineTask(
 }
 
 export async function startProject(params: {
+  assistance?: Assistance;
   reference_files?: string[];
   material_uses?: Record<string, {role: 'story' | 'visual' | 'both'; purpose: string}>;
   video_references?: Record<string, string>;

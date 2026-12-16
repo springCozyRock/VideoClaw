@@ -42,7 +42,8 @@ def media_snapshot(params):
 
 class TracedClient:
     """One wrapper per segment. Doctor retries call generate_video a second time."""
-    def __init__(self, client, adapter, segment_id, parents, validate=None, *, review_references=False):
+    def __init__(self, client, adapter, segment_id, parents, validate=None, *, review_references=False, snapshot_media=False):
+        self.snapshot_media = snapshot_media
         self.review_references = review_references
         self.validate = validate
         self.client = client
@@ -60,7 +61,7 @@ class TracedClient:
         if self.validate:
             self.validate(kwargs)
         attempt = store.record("video_attempt",key,kwargs,inputs=self.parents)
-        if self.review_references:
+        if self.review_references or self.snapshot_media:
             try:
                 store.record("submitted_media_snapshot",str(attempt),dict(hashes=media_snapshot(kwargs)),inputs=[attempt])
             except OSError:
@@ -68,6 +69,8 @@ class TracedClient:
         from core.video_submission import current
         if current():
             current().trace = dict(attempt=attempt, store=str(store.path))
+            if hasattr(current(), "claim"):
+                current().claim(attempt, kwargs)
         accepted = []
         def receipt(task_id):
             # Exceptions here must never trigger a second paid submission.

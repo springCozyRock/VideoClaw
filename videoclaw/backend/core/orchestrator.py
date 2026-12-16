@@ -24,6 +24,7 @@ from core.agents import (
     VideoEditorAgent,
 )
 
+from core.workflow import assistance
 from core.workflow import session_store
 from core.workflow.state import (
     SESSION_META_KEYS as SESSION_META_KEYS,
@@ -121,6 +122,9 @@ class WorkflowEngine:
             state = self.get_state(session_id)
             if not state:
                 raise KeyError(f"Session not found: {session_id}")
+            if state.meta.get("assistance"):
+                merged = {**state.meta, **updates}
+                assistance.validate(state.meta["assistance"], merged["video_generation_mode"], merged["video_model"])
             if not state.meta:
                 state.meta = {}
             for key in allowed_keys:
@@ -656,6 +660,7 @@ class WorkflowEngine:
             input_data = copy.deepcopy(input_data)
 
         with self._state_lock:
+            assistance.apply(state.meta, input_data)
             input_data["_session_meta"] = copy.deepcopy(state.meta)
             input_data["_session_artifacts"] = copy.deepcopy(state.artifacts)
 
@@ -1294,6 +1299,12 @@ class WorkflowEngine:
             video_dir = os.path.join(result_base, 'video', session_id)
             if os.path.exists(video_dir):
                 shutil.rmtree(video_dir)
+
+            # Only the interactive storyboard cache belongs to this session.
+            if re.fullmatch(r"[A-Za-z0-9_-]{1,160}", session_id):
+                board_dir = os.path.join(result_base, "production_steps", session_id, "storyboard")
+                if os.path.isdir(board_dir) and not os.path.islink(board_dir):
+                    shutil.rmtree(board_dir)
 
         logger.info(f"Session and results deleted: {session_id}")
         return True

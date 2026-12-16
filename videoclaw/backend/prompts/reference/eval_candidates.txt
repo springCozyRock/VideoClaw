@@ -13,5 +13,5 @@ Check only the actual deliverable: the specified views, subject, layout and look
 </instructions>
 
 <output_format>
-Return only JSON: {{"candidate":2,"usable":true,"reason":"The chosen frame preserves the shape and markings.","remaining_issues":["Slightly denser hatching on the base."]}}
+Return only JSON. Use a 1-based candidate number from 1 to {count}, excluding any reference images. With one candidate always return 1, even when unusable. {{"candidate":1,"usable":true,"reason":"The chosen frame preserves the shape and markings.","remaining_issues":["Slightly denser hatching on the base."]}}
 </output_format>

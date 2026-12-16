@@ -77,7 +77,7 @@ def ranked(issues):
     return tuple(sum(p["severity"]==level for p in issues) for level in ("critical","major","moderate"))
 
 
-def review_clip(data, seg, clip, state, agent):
+def review_clip(data, seg, clip, state, agent, *, memory=None, locked=False):
     from core.production_media import usable_video
     from core.video_submission import Submission
     from models.video_client import VideoClient
@@ -89,7 +89,20 @@ def review_clip(data, seg, clip, state, agent):
     issues = clip_checks(data, seg, first, initial)
     actionable = [p for p in issues if p["severity"] in ("major","critical")]
     audit = dict(original=first, problems=issues, selected=first)
+    from integrations.longvideoharness.submission import mode
+    policy = mode(data)
+    if policy != "off":
+        from integrations.longvideoharness.quality import triage, review
+        store = memory.store if memory else Harness(Path(data["production_gate"])/"evidence")
+        targets = triage(store, seg["segment_id"], issues, policy)
+        if policy == "on":
+            if locked:
+                audit.update(reason="manual_selection")
+            elif targets:
+                review(memory, data, seg, clip, audit, agent, targets, clip_checks)
+            actionable = []
     if actionable:
+        # Frozen native baseline for off/shadow experiments only.
         fields = [dict(subject=p["subject"], expected=p["expected"], observed=p["observed"])
                   for p in actionable]
         prompt = initial["submitted_prompt"] + "\n<correction>Preserve the original script, casting and reference assignments. Address these observed discrepancies only where consistent with the instructions above.\n" + json.dumps(fields,ensure_ascii=False) + "\n</correction>"

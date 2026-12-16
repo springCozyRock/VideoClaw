@@ -1,0 +1,4 @@
+<staging>
+{{"use": "reserve"}}
+Draw the reusable character between actions. The scene will supply movable items separately. Keep hands relaxed and empty in every view. Keep every wardrobe layer in the brief, including draped or loosely worn garments, physical features and explicitly matched accessories. Preserve the identity source's anatomy, face, clothing and proportions. Leave out incidental handheld items from the source. Keep the specified outfit intact. Do not copy staging notes into the image.
+</staging>

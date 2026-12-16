@@ -5,6 +5,7 @@ import json
 import re
 from pathlib import Path
 
+from core.media.ownership import coordinate_props
 from core.production import catalog, render, validated_ask
 from core.production_media import safe_key, save_record, signature
 
@@ -43,6 +44,33 @@ def collect_images(agent, data, script):
             raise ValueError("用户图片内容与来源记录不一致")
         row["sha256"] = digest
     return [dict(path=path, **row) for path, row in images.items()]
+
+
+def separate_drawing_briefs(agent, data, catalog, folder, scenes=None):
+    from core.media.ownership import apply_reservations, ownership_candidates, reservation_request, proposed_exclusions
+    from core.production_media import review_json
+    if data.get("production_gate") or data.get("video_generation_mode") != "segment":
+        return {}
+    entries = ownership_candidates(catalog, scenes)
+    request = reservation_request(entries)
+    if not request:
+        return {}
+    def inspect(template, **values):
+        prompt = render("character", template, **values)
+        key = signature([prompt, data["vlm_model"]])
+        path = folder / (template + "_" + key + ".json")
+        answer = json.loads(path.read_text()) if path.exists() else review_json(prompt, [], data)
+        if not isinstance(answer, dict) or not isinstance(answer.get("confirmed"), list):
+            raise ValueError("Invalid prop ownership check")
+        if not path.exists():
+            save_record(path, answer)
+        return answer
+
+    first = inspect("reserved_items", entries=request)
+    proposed = list(proposed_exclusions(entries, request, first))
+    if not proposed:
+        return {}
+    return apply_reservations(catalog, entries, proposed, inspect("verify_reservations", items=proposed), first)
 
 
 def plan_assets(agent, data, script, folder):
@@ -155,7 +183,13 @@ def plan_assets(agent, data, script, folder):
                 if len(base) > 1:
                     raise ValueError(f"Multiple _00 base looks for {key}")
                 if base:
-                    entity["description"] += " " + base[0]["description"]
+                    if "prop_links" in base[0]:
+                        links = base[0]["prop_links"]
+                        if "prop_links" in entity and entity["prop_links"] != links:
+                            raise ValueError(f"Conflicting prop_links for the base look of {key}")
+                        entity["prop_links"] = links
+                    if base[0]["description"].strip() != entity["description"].strip():
+                        entity["description"] += " " + base[0]["description"]
                     entity["looks"] = [look for look in looks if look is not base[0]]
                 for look in entity.get("looks", []):
                     if "evidence" not in look and "source_excerpt" in look:
@@ -187,7 +221,11 @@ def plan_assets(agent, data, script, folder):
                 refs = scene["assets"]
                 if sid in states or not isinstance(refs,list) or not refs:
                     raise ValueError(f"Duplicate scene or missing assets: {sid}")
-                refs = [bases.get(k,k) for k in refs]
+                # Some planners spell a base look as entity_base. Never
+                # override a real key or infer a variant from a partial match.
+                if not all(isinstance(k, str) for k in refs):
+                    raise ValueError(f"Use string asset IDs in {sid}")
+                refs = [k if k in assets else bases.get(k, bases.get(k.removesuffix("_base"), k)) for k in refs]
                 unknown = [k for k in refs if k not in assets]
                 if unknown:
                     raise ValueError(f"Unknown looks {unknown} in {sid}. Available IDs: {list(assets)}")
@@ -201,6 +239,10 @@ def plan_assets(agent, data, script, folder):
                 raise ValueError(f"Use exactly these scene IDs: {[s['scene_id'] for s in scenes]}. Received {list(states)}. Do not give paragraphs or shots separate scene IDs.")
             location_names = {}
             for place in plan["settings"]:
+                # In a screenplay with no external location IDs the validated
+                # scene bindings are authoritative. Ignore invented aliases.
+                if not source_ids:
+                    place.pop("source_ids", None)
                 members = place.get("source_ids", [])
                 if not isinstance(members, list) or (members and place["setting_id"] not in members):
                     raise ValueError("Choose the canonical setting_id from its source_ids")
@@ -241,6 +283,7 @@ def plan_assets(agent, data, script, folder):
             if any(p["setting_id"] not in used_places for p in plan["settings"]):
                 raise ValueError("Remove settings not used in any scene")
             scene_bindings["scenes"] = states
+        coordinate_props(assets, scene_bindings.get("scenes", {}).values())
         bound = set()
         image_numbers = {image["path"]: i for i,image in enumerate(images, 1)}
         for key, refs in official_refs.items():
@@ -306,13 +349,18 @@ def plan_assets(agent, data, script, folder):
             values["source"]["location_ids_to_compare"] = [ids for ids in similar.values() if len(ids) > 1]
     key = signature([render("character","asset_plan",**values), model, [i["sha256"] for i in images]])
     cache = folder / ("asset_plan_" + key + ".json")
+    def finish(result):
+        briefs = separate_drawing_briefs(agent, data, result["asset_catalog"], folder, result.get("scenes"))
+        if briefs:
+            result["drawing_briefs"] = briefs
+        if story:
+            save_record(state_path, dict(plan=result, episodes=episode_versions, settings_key=settings_key))
+        return result
+
     if cache.exists():
         # Rebind source paths even if an identical upload has moved.
         raw = json.loads(cache.read_text())
-        result = validate(raw)
-        if story:
-            save_record(state_path,dict(plan=result, episodes=episode_versions, settings_key=settings_key))
-        return result
+        return finish(validate(raw))
     def checked(raw):
         try:
             result = validate(raw)
@@ -326,9 +374,7 @@ def plan_assets(agent, data, script, folder):
     except ReadParagraphs as request:
         values["source"]["requested_excerpts"] = {pid:paragraph_text[pid] for pid in request.args[0]}
         result = validated_ask(agent,data,"asset_plan",checked,category="character",image_paths=attachments,**values)
-    if story:
-        save_record(state_path,dict(plan=result, episodes=episode_versions, settings_key=settings_key))
-    return result
+    return finish(result)
 
 
 def planned_script(script, plan):
@@ -336,7 +382,7 @@ def planned_script(script, plan):
         return script
     if script.get("visual_style"):
         plan = dict(plan, visual_style=script["visual_style"])
-    if any("paragraphs" in ep for ep in script["episodes"]):
+    if "scenes" not in plan or any("paragraphs" in ep for ep in script["episodes"]):
         return dict(script, **{k:v for k,v in plan.items() if k not in ("paragraphs","scenes")})
     episodes = [dict(ep, scenes=[dict(s, **plan["scenes"][s["scene_id"]]) for s in ep["scenes"]])
                 for ep in script["episodes"]]

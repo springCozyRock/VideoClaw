@@ -2,6 +2,8 @@ from typing import Any, Dict, Literal, Optional
 
 from pydantic import BaseModel, PositiveInt
 
+from core.workflow.assistance import Assistance
+
 
 class MaterialUse(BaseModel):
     role: Literal["story", "visual", "both"] = "visual"
@@ -29,6 +31,7 @@ class ProjectStartRequest(BaseModel):
     video_first_frame_model: Optional[str] = None
     video_start_end_model: Optional[str] = None
     video_reference_model: Optional[str] = None
+    assistance: Optional[Assistance] = None
     video_generation_mode: Optional[str] = "first_frame"
     enable_concurrency: Optional[bool] = True
     web_search: Optional[bool] = False

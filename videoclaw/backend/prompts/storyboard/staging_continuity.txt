@@ -4,10 +4,11 @@ Check this episode's storyboard against the source and adjacent episodes.
 
 <inputs>
 Context: {context}
+{validation_feedback}
 </inputs>
 
 <instructions>
-Track each subject by name across adjacent shots. Check position against fixed landmarks, including after reverse angles; trace visible movement before accepting a change of place. Check each subject’s appearance and possessions at the cut against the last established state and any intervening action. Preserve original actions and dialogue. When patching shot content, keep it consistent with the planned performance beats and their order. Patch only shots' content, visual_plan.first_frame or last_frame, keyframes' visible_state, panels' visual_beat, or continuity_note. Record segmentation, generation-mode and plot problems in issues. Leave uncertain material as supplied. Each patch has segment_id, path (zero-based field path), and value (the full replacement string). Use empty arrays when appropriate.
+Check the original unit behind each shot and the intended result at the cut. Flag omissions, premature reveals and changes to who performs an action. Treat exit_state as planned blocking. A routing decision is a hypothesis to check against the script. Track each subject by name across adjacent shots. Check position against fixed landmarks, including after reverse angles; trace visible movement before accepting a change of place. Check each subject’s appearance and possessions at the cut against the last established state and any intervening action. Preserve original actions and dialogue. When patching shot content, keep it consistent with the planned performance beats and their order. Patch only shots' content, visual_plan.first_frame or last_frame, keyframes' visible_state, panels' visual_beat, or continuity_note. Record segmentation, generation-mode and plot problems in issues. Leave uncertain material as supplied. Each patch has segment_id, path (zero-based field path), and value (the full replacement string). Use empty arrays when appropriate.
 </instructions>
 
 <output_format>

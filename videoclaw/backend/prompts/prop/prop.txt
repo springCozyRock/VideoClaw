@@ -1,10 +1,7 @@
-<instructions>
-Show the key prop on its own against a simple background. Choose a view that clearly shows its silhouette, material, scale and story-specific markings.
-<variant>Use the first attachment as the selected base. Preserve its angle, proportions and identifying parts while clearly showing the specified change in state.</variant>
-</instructions>
+Show the physical object on its own against a simple seamless background. Reveal the silhouette, proportions, material, distinctive markings and required physical state in one clear view.
 
-<inputs>
-Project style: {style}
-Brief: {brief}
-Reference attachments and their purposes, in order: {sources}
-</inputs>
+{brief}
+{style}
+{sources}
+<variant>Preserve the base object's angle, proportions and identifying parts. Apply only the specified change.</variant>
+Keep all empty space blank. Omit labels, captions, diagrams, hands and scenery. Retain only inscriptions explicitly required on the object itself.

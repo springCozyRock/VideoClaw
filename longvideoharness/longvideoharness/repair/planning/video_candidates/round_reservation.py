@@ -5,39 +5,56 @@ from pathlib import Path
 from longvideoharness.memory.l4_transcripts.store import encode
 
 
-def reserve_round(store, key, rid, path, prompt, parents, *, action="repair", params=None, film=None, units=1, limit=5, segment=None):
-    # Assembly and paid-round reservations serialize on the same database.
-    with store.connect() as db:
-        db.execute("BEGIN IMMEDIATE")
-        if db.execute("SELECT 1 FROM events WHERE kind='best3_assembly' AND key=?",(key,)).fetchone():
-            return None,False
-        prior=db.execute("SELECT seq FROM events WHERE kind='best3_video_render' AND key=?",(rid,)).fetchone()
-        if prior: return prior[0],False
-        if rid not in (key+"-B",key+"-C"):
-            raise ValueError("Unknown Best-of-3 round")
-        if action=="retry_original_once" and (rid!=key+"-B" or db.execute(
-                "SELECT 1 FROM events WHERE kind='best3_video_render' AND key IN (?,?)",
-                (key+"-B",key+"-C")).fetchone()):
-            return None,False
-        # One original plus at most two automatic alternatives. Replanning and
-        # episode-level approval cannot replenish a segment's reservations.
-        if segment is not None:
-            used = db.execute("""
-                SELECT count(*) FROM events r LEFT JOIN events base
-                  ON base.seq=json_extract(r.inputs,'$[0]')
-                WHERE r.kind='best3_video_render'
-                AND coalesce(json_extract(r.data,'$.segment'),
-                             json_extract(base.data,'$.native.segment_id'))=?
-            """, (segment,)).fetchone()[0]
-            if used >= 2:
+from longvideoharness.repair.planning.attempt_budget import AdmissionDenied, admit, close, active_version
+
+
+def reserve_round(store, key, rid, path, prompt, parents, *, action="repair", params=None,
+                  film=None, units=1, limit=5, segment=None, change=None, history=1, max_draws=3,
+                  dependency=None):
+    if not isinstance(segment, str) or not segment.strip():
+        raise ValueError("A logical segment is required for every video round")
+    if rid not in (key+"-B", key+"-C"):
+        raise ValueError("Unknown Best-of-3 round")
+    try:
+        with store.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if db.execute("SELECT 1 FROM events WHERE kind='best3_assembly' AND key=?", (key,)).fetchone():
                 return None, False
-        if film is not None:
-            from longvideoharness.repair.planning.film import reserve_budget
-            if not reserve_budget(store, db, film, rid, units, limit, parents):
-                return None,False
-        value=dict(path=path,prompt=prompt,action=action,params=params,segment=segment)
-        seq=store._insert(db,"best3_video_render",rid,tuple(map(encode,(value,parents,[],[]))),parents)
-        return seq,True
+            prior = db.execute("SELECT seq,data,inputs FROM events WHERE kind='best3_video_render' AND key=?",
+                               (rid,)).fetchone()
+            if prior:
+                saved = json.loads(prior["data"])
+                if (saved.get("segment", segment) != segment or saved["path"] != path
+                        or json.loads(prior["inputs"])[:1] != list(parents)[:1]):
+                    return None, False
+                return prior["seq"], False
+            if dependency and not active_version(db, *dependency):
+                raise AdmissionDenied("Adjacent selection changed")
+            if action == "retry_original_once":
+                if rid != key+"-B":
+                    return None, False
+                max_draws = min(2, max_draws)
+            version = parents[0] if parents else None
+            slot, fresh = admit(store, db, "video", segment, "candidate/"+rid, origin=action,
+                                history=history, change=change, limit=max_draws,
+                                version=version, inputs=parents, seconds=(params or {}).get("duration"))
+            if not fresh:
+                raise AdmissionDenied("Existing reservation without a matching command")
+            if film is not None:
+                from longvideoharness.repair.planning.film import reserve_budget
+                if not reserve_budget(store, db, film, rid, units, limit, parents):
+                    raise AdmissionDenied("Episode repair budget exhausted")
+            value = dict(path=path, prompt=prompt, action=action, params=params,
+                         segment=segment, reservation=slot, dependency=dependency)
+            seq = store._insert(db, "best3_video_render", rid,
+                                tuple(map(encode, (value,parents,[],[]))), parents)
+            return seq, True
+    except AdmissionDenied:
+        return None, False
+
+
+def settle_round(store, command, path):
+    close(store, store.get(command)["data"].get("reservation"), path=path)
 
 
 def accepted_round(store, command):
@@ -55,11 +72,27 @@ def assembly_choice(store, clip):
     key=info["key"]
     with store.connect() as db:
         db.execute("BEGIN IMMEDIATE")
+        # A late result may not override a manual selection or an edited neighbor.
+        command = db.execute("SELECT data,inputs FROM events WHERE kind='best3_video_render' AND key=?",
+                                       (key+"-B",)).fetchone()
+        if command:
+            record = json.loads(command["data"])
+            parents = json.loads(command["inputs"])
+            dep = record.get("dependency")
+            if ((parents and record.get("segment") and not active_version(db, record["segment"], parents[0]))
+                    or (dep and not active_version(db, *dep))):
+                return original,native
         row=db.execute("SELECT data FROM events WHERE kind='best3_assembly' AND key=? ORDER BY seq DESC LIMIT 1",(key,)).fetchone()
         if row:
             value=json.loads(row[0])
             return value["selected"],value["record"]
         rank=db.execute("SELECT seq,data FROM events WHERE kind='best3_video_rank' AND key=? ORDER BY seq DESC LIMIT 1",(key,)).fetchone()
+        if command and not rank and record.get("reservation"):
+            pending = not db.execute("SELECT 1 FROM events WHERE kind='draw_closed' AND key=?",
+                                     (str(record["reservation"]),)).fetchone()
+            if pending:
+                # Do not freeze assembly before the existing task can be reconciled.
+                raise AdmissionDenied("Pending candidate needs receipt reconciliation before assembly")
         selected=original
         if rank:
             result=json.loads(rank["data"])

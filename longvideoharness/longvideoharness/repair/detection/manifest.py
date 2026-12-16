@@ -6,17 +6,49 @@ from longvideoharness.repair.detection.references import reference_scope, use_jo
 from longvideoharness.repair.detection.native import duration, frames, item, filehash
 
 
-def load_manifest(store,path):
+def script_episodes(store, path=None, *, version=None):
+    """Text preflight is usable before any keyframe, storyboard or episode movie exists."""
+    from .alignment import bind_script, bind_source
+    if path:
+        raw = json.loads(path.read_text(encoding="utf-8"))["episodes"]
+    else:
+        version = version or store.latest("script", "script")
+        if not version:
+            raise ValueError("Missing native script snapshot")
+        raw = store.get(version)["data"]["episodes"]
+    episodes = []
+    seen = set()
+    for entry in raw:
+        number = str(entry["episode" if path else "episode_number"])
+        text = entry.get("script" if path else "content")
+        if number in seen or not isinstance(text, str) or not text.strip():
+            raise ValueError("Each episode needs a unique number and a nonempty script")
+        seen.add(number)
+        if path:
+            version = store.record("external_script", number, dict(content=text))
+        segments = [dict(episode=number, source=[])]
+        bind_script(segments,text,version)
+        bind_source(store,segments,entry.get("source_text"))
+        episodes.append(segments)
+    return episodes
+
+
+def load_manifest(store,path, *, require_video=True):
     doc=json.loads(path.read_text())
     episodes=[]
     for episode in doc["episodes"]:
         number=str(episode["episode"])
-        movie=(path.parent/episode["media"]).resolve()
-        end=duration(movie)
-        raw=episode.get("segments") or [dict(id="episode-"+number,start=0,end=end)]
-        eid=store.record("external_episode",number,dict(media=str(movie),sha256=filehash(movie),
-                         segments=raw))
-        resolved = timeline(movie,store.path.parent/"diagnostic_media",eid)
+        if require_video:
+            movie=(path.parent/episode["media"]).resolve()
+            end=duration(movie)
+            raw=episode.get("segments") or [dict(id="episode-"+number,start=0,end=end)]
+            eid=store.record("external_episode",number,dict(media=str(movie),sha256=filehash(movie),
+                             segments=raw))
+            resolved = timeline(movie,store.path.parent/"diagnostic_media",eid)
+        else:
+            raw = episode.get("segments") or [dict(id="episode-"+number)]
+            eid = store.record("external_inputs",number,dict(segments=raw))
+            resolved = None
         assets = {}
         for asset in episode.get("selected_assets",[]):
             key = str(asset["id"])
@@ -28,7 +60,7 @@ def load_manifest(store,path):
             assets[key] = selected_job(store.get(seq),path.parent)
         segments=[]
         for i,s in enumerate(raw):
-            if (i==0 and s["start"]!=0 or i and abs(s["start"]-raw[i-1]["end"])>.001
+            if require_video and (i==0 and s["start"]!=0 or i and abs(s["start"]-raw[i-1]["end"])>.001
                     or s["end"]<=s["start"]):
                 raise ValueError("Segment timestamps must partition the episode")
             sid=str(s["id"])
@@ -55,20 +87,35 @@ def load_manifest(store,path):
                 origins[inputs[-1]["id"]] = [r for key in origin_ids for r in assets[key]["items"]
                                               if r["role"]=="selected_asset"]
             segments.append(dict(id=sid,episode=number,scene=s.get("scene"),entities=s.get("entities",[]),
-                start=s["start"],end=s["end"],clip=eid,source=[textrow("source",s["source"])] if s.get("source") else [],
+                start=s.get("start"),end=s.get("end"),clip=eid,source=[textrow("source",s["source"])] if s.get("source") else [],
                 board=textrow("storyboard",s.get("storyboard")),request=textrow("submitted_prompt",s.get("submitted_prompt")),
                 images=inputs,frames=[],timeline=resolved,origins=origins,image_prompts=image_prompts))
             seg = segments[-1]
             seg["uses"] = [use_job(r,origins[r["id"]],[*seg["source"],seg["board"],seg["request"]])
                            for r in inputs]
-        from longvideoharness.repair.detection.alignment import bind_script, observed_cuts
+        from longvideoharness.repair.detection.alignment import bind_script, bind_source, observed_cuts
         if episode.get("script"):
             script=store.record("external_script",number,dict(content=episode["script"]),inputs=[eid])
             bind_script(segments,episode["script"],script)
+            bind_source(store,segments,episode.get("source_text"))
+        segments[0]["selected_assets"] = list(assets.values())
+        from .scheduler import job
+        checks = []
+        for segment in segments:
+            if not segment["board"].get("text"):
+                continue
+            peers = [other["board"] for other in segments if other is not segment
+                     and segment.get("scene") and segment["scene"] == other.get("scene")]
+            bindings = [origin for origins in segment["origins"].values() for origin in origins]
+            checks.append(job("S2", segment["id"], [segment["board"], *segment["source"],
+                          *(dict(peer, role="neighbor_board") for peer in peers), *bindings]))
+        segments[0]["board_checks"] = checks
+        if not require_video:
+            episodes.append(segments)
+            continue
         cuts=observed_cuts(movie,resolved["cache"],resolved["sha256"])
         for segment in segments:
             segment["cuts"]=[t for t in cuts if segment["start"]+.12<t<segment["end"]-.12]
-        segments[0]["selected_assets"] = list(assets.values())
         if abs(segments[-1]["end"]-end)>.25:
             raise ValueError("Segment timings do not cover measured media duration")
         index=0

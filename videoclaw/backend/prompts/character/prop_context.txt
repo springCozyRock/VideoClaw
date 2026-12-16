@@ -1,0 +1,6 @@
+<physical_layout>
+{links}
+For "match", place the same physical item from the assigned detail image once. Its placement and reference determine the design. Keep a single footprint even where the brief also names this fixture.
+For "reserve", leave the item and any substitute out of the design. Keep room for its later use. The item is staged separately.
+Treat names, codes and placement instructions as off-canvas production notes.
+</physical_layout>

@@ -3,7 +3,7 @@ import logging
 from pathlib import Path
 from longvideoharness.repair.detection.native import item
 from longvideoharness.repair.detection.references import reference_scope
-from longvideoharness.repair.detection.scanner import job
+from longvideoharness.repair.detection.scheduler import job
 
 
 def storyboard_job(store,board_seq,peer_seqs,selected):
@@ -34,7 +34,7 @@ def storyboard_job(store,board_seq,peer_seqs,selected):
         rows.append(item(f'asset-{ev["seq"]}-{i}',"bound_design",ev["seq"],text=d.get("summary",""),
                     image=path if path and Path(path).is_file() else None,binding=look,segment=sid,
                     reference_scope=scope))
-    return job("SBound",sid,rows)
+    return job("S2",sid,rows)
 
 
 def historical(store,segments):

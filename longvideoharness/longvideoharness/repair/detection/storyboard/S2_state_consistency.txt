@@ -1,0 +1,1 @@
+Compare the current storyboard to explicit character, place and prop bindings, the source and relevant same-scene neighbours. Identify the earliest conflicting unit. Respect scripted changes, transitions, off-screen actions and changes in viewpoint. Cite the current shot and its conflicting constraint. Do not guess which artefact should change.

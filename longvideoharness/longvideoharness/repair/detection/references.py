@@ -46,7 +46,7 @@ def bound_asset(chain, brief):
 
 
 def selected_job(event, root):
-    from longvideoharness.repair.detection.scanner import job
+    from longvideoharness.repair.detection.scheduler import job
     seq, data = event["seq"], event["data"]
     path = data.get("media")
     if not path:
@@ -62,7 +62,7 @@ def selected_job(event, root):
         if src.is_file():
             packet.append(item(f"asset-{seq}-source-{i}","asset_source",seq,image=src,
                 source_for=f"asset-{seq}",reference_scope=reference_scope("asset_source")))
-    task = job("REF_ASSET",f"asset-{seq}",packet)
+    task = job("A1",f"asset-{seq}",packet)
     if not Path(path).is_file():
         task["unavailable"] = "缺少该版已选参考图"
     return task
@@ -146,10 +146,10 @@ def request_inputs(chain, root):
 
 
 def use_job(target, origins, context, expected=None):
-    from longvideoharness.repair.detection.scanner import job
+    from longvideoharness.repair.detection.scheduler import job
     if not target.get("reference_scope"):
         target = dict(target,reference_scope=reference_scope(target["role"],target.get("brief"),metadata=target))
-    task = job("REF_USE",target["id"],[*context,*origins,target])
+    task = job("A2",target["id"],[*context,*origins,target])
     if target["role"] in ("grid","first_frame","last_frame","keyframe") and (
             not origins or expected is not None and len(origins)!=expected):
         task["unavailable"] = "缺少该版镜头图实际使用的完整来源图"

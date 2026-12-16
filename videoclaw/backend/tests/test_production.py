@@ -16,7 +16,7 @@ from core.agents.script_agent import ScriptWriterAgent
 from core.agents.storyboard_agent import StoryboardAgent
 from core.agents.video_agent import VideoDirectorAgent
 from core.production import MODES, bind_scenes, catalog
-from core.production_media import make_image, review_json, video_request
+from core.production_media import make_image, review_json
 from models.image_client import ImageClient
 from models.video_client import VideoClient
 from models.vlm_client import VLM
@@ -125,7 +125,11 @@ class PipelineTest(TestCase):
         def ask(agent,data,cat,template,**v):
             if template=="segment_plan":
                 scene, = v["scenes"]
-                return dict(episode_target_duration_s=None,segments=[dict(scene_id=scene["scene_id"],unit_ids=[u["unit_id"]],target_duration_s=2) for u in scene["units"]])
+                # Exercise each renderer on a separate, explicitly protected setup.
+                return dict(episode_target_duration_s=None,segments=[
+                    dict(scene_id=scene["scene_id"],unit_ids=[u["unit_id"]],target_duration_s=2,
+                         break_before=dict(kind="incompatible_setup",source_quote=u["text"]) if i else None)
+                    for i,u in enumerate(scene["units"])])
             if template=="staging_continuity":
                 return dict(issues=[],patches=[])
             u=v["units"][0]
@@ -140,21 +144,32 @@ class PipelineTest(TestCase):
                     dict(phase="opening", actor="乙", action="抬眼", visible_result="目光离开桌面"),
                     dict(phase="closing", actor="乙", action="缓缓转头", visible_result="正脸朝向窗边"),
                 ]
-            return dict(generation_mode=MODES[index], visual_plan=plan, shots=[shot])
+            # Fresh alternate plans need a source-bound constraint. The reference
+            # path still exercises the original array response.
+            if MODES[index] == "multiref2v":
+                return dict(generation_mode=MODES[index], visual_plan=plan, shots=[shot])
+            plan["panels"].append(dict(unit_id=u["unit_id"], visual_beat="从手边看信封"))
+            proof = dict(unit_id=u["unit_id"], source_quote=u["text"],
+                         constraint={"fflf2v": "both_endpoints", "grid2v": "loose_sequence",
+                                     "keyframe2v": "precise_moment"}[MODES[index]],
+                         reference_gap="The coat view does not locate the letter.",
+                         tradeoff="The envelope must read even if this limits framing.")
+            return dict(generation_mode=MODES[index], visual_plan=plan, route_evidence=proof,
+                        shot_slots={u["unit_id"]: shot})
         submitted=[]
         def generate(**params):
             submitted.append(params)
             if restricted:
                 self.assertNotIn("乙看向信封",params["prompt"])
             shutil.copyfile(self.fake_source,params["save_path"])
-        with mock.patch.object(ImageClient,"generate_image",side_effect=self.image),mock.patch.object(VLM,"query",return_value='{"is_acceptable":true,"allowed":true,"issues":[]}'),mock.patch("core.production.ask",side_effect=ask),mock.patch.object(VideoClient,"generate_video",side_effect=generate):
+        with mock.patch.object(ImageClient,"generate_image",side_effect=self.image),mock.patch.object(VLM,"query",return_value='{"is_acceptable":true,"observed_views":["portrait","front","profile","back"],"body_plans":["biped","biped"],"allowed":true,"issues":[]}'),mock.patch("core.production.ask",side_effect=ask),mock.patch.object(VideoClient,"generate_video",side_effect=generate):
             design = self.stage("character_design",CharacterDesignerAgent())
             base = design["characters"][0]
             self.assertNotIn(base["selected"], [r["path"] for r in sources])
             self.assertEqual(base["records"][base["selected"]]["sources"], [r["path"] for r in sources])
             self.assertIn(meta["visual_style"], base["visual_prompt"])
             self.stage("storyboard",StoryboardAgent())
-            art=self.stage("reference_generation",ReferenceGeneratorAgent())
+            self.stage("reference_generation",ReferenceGeneratorAgent())
             clips=self.stage("video_generation",VideoDirectorAgent())["clips"]
             self.assertEqual(len(submitted),4)
             self.assertTrue(all(meta["visual_style"] in request["prompt"] for request in submitted))
@@ -276,7 +291,7 @@ class PipelineTest(TestCase):
 
         with mock.patch("core.project_visual_style.review_json", return_value=dict(visual_style=style)) as extract, mock.patch(
                 "core.production.ask", side_effect=plan), mock.patch("core.production_media.review_json", wraps=review_json) as reviews, mock.patch.object(
-                VLM, "query", return_value='{"is_acceptable":true,"issues":[]}'), mock.patch.object(
+                VLM, "query", return_value='{"is_acceptable":true,"observed_views":["portrait","front","profile","back"],"body_plans":["biped","biped"],"issues":[]}'), mock.patch.object(
                 ImageClient, "generate_image", side_effect=self.image) as draw:
             stage_one = self.stage("script_generation", ScriptWriterAgent(), dict(modified_script=imported))
             stage_two = self.stage("character_design", CharacterDesignerAgent())
@@ -309,7 +324,7 @@ class PipelineTest(TestCase):
                 grids.append([entry["id"] for entry in entries])
                 return json.dumps({"issues":[dict(id="setting_001_00", best=2, fix="阴影过于写实")]})
             self.assertIn('The final attached image is the candidate', prompt)
-            return '{"is_acceptable":true}'
+            return '{"is_acceptable":true,"observed_views":["portrait","front","profile","back"],"body_plans":["biped","biped"]}'
         with mock.patch.object(VLM, "query", side_effect=inspect), mock.patch.object(
                 ImageClient, "generate_image", side_effect=self.image) as draw:
             for _ in range(2):
@@ -412,17 +427,17 @@ class PipelineTest(TestCase):
                     dict(scene_id=sc["scene_id"],unit_ids=[u["unit_id"]],target_duration_s=4)
                     for sc in values["scenes"] for u in sc["units"]])
             if template == "segment_design":
-                unit, = values["units"]
-                if unit["paragraph_id"] == a:
+                units = values["units"]
+                if units[0]["paragraph_id"] == a:
                     self.assertNotIn("garden_00",values["assets"])
-                look = "garden_00" if "garden" in unit["text"] else "plane_00"
+                look = "garden_00" if "garden" in units[0]["text"] else "plane_00"
                 return dict(generation_mode="multiref2v",shots=[dict(unit_id=unit["unit_id"], content="The light shifts.", duration=4,
-                                        performance_hold="Hold long enough to see the light shift.")],
+                                        performance_hold="Hold long enough to see the light shift.") for unit in units],
                             visual_plan=dict(sources=[dict(look_id=look,purpose="location")]))
             self.assertEqual(template,"staging_continuity")
             return dict(issues=[],patches=[])
         with mock.patch.object(ImageClient,"generate_image",side_effect=self.image), mock.patch.object(
-                VLM,"query",return_value='{"is_acceptable":true,"issues":[]}'), mock.patch("core.production.ask",side_effect=ask):
+                VLM,"query",return_value='{"is_acceptable":true,"observed_views":["portrait","front","profile","back"],"body_plans":["biped","biped"],"issues":[]}'), mock.patch("core.production.ask",side_effect=ask):
             plan = self.stage("character_design",CharacterDesignerAgent())["asset_plan"]
             self.assertNotIn("paragraphs",plan)
             self.assertEqual(set(plan["asset_catalog"]),{"plane_00","garden_00"})
@@ -430,9 +445,9 @@ class PipelineTest(TestCase):
             board, = self.stage("storyboard",StoryboardAgent())["episodes"]
         self.assertEqual(board["segments"][-1]["location"], "garden")
         self.assertEqual([s["paragraph_ids"] for s in board["scenes"]],[[a,b],[b]])
-        self.assertEqual([s["scene_id"] for s in board["segments"]], ["sc_01_01","sc_01_01","sc_01_02"])
-        self.assertEqual([s["shots"][0]["paragraph_id"] for s in board["segments"]],[a,b,b])
-        self.assertIn("Hello.", board["segments"][1]["shots"][0]["spoken_line"])
+        self.assertEqual([s["scene_id"] for s in board["segments"]], ["sc_01_01","sc_01_02"])
+        self.assertEqual([shot["paragraph_id"] for s in board["segments"] for shot in s["shots"]],[a,b,b])
+        self.assertIn("Hello.", board["segments"][0]["shots"][1]["spoken_line"])
 
     def test_msv_asset_input_excludes_camera_and_storyboard_keeps_full_shot(self):
         from core.asset_plan import plan_assets, planned_script

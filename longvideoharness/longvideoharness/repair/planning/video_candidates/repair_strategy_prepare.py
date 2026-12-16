@@ -1,5 +1,4 @@
 """Build an executable repair strategy and the text or media it changes."""
-import json
 import re
 from copy import deepcopy
 from pathlib import Path
@@ -8,119 +7,9 @@ from longvideoharness.adapters.production import production_host
 from longvideoharness.memory.l1_context.reference_selection import fingerprint
 from longvideoharness.prompts import read_prompt
 from longvideoharness.repair.detection.native import filehash
-from longvideoharness.memory.l2_notes import experience as repair_experience
+from longvideoharness.repair.attribution.clip_evidence import live_strategy
 from longvideoharness.repair.planning.plan import steps
 from longvideoharness.memory.l4_transcripts.store import encode
-
-
-def live_strategy(memory,seg,native,review,observed,target,*,boundary_rows=()):
-    from longvideoharness.repair.planning import video_candidates as api
-    from longvideoharness.repair.attribution.review import recheck, decide
-    from longvideoharness.repair.detection.native import ancestors, item
-    from longvideoharness.repair.detection.references import bound_asset, reference_scope
-    store=memory.store
-    sid=seg["segment_id"]
-    cited=next(r for r in observed["results"] if r["id"]==target["id"])
-    labels=set(cited.get("frame_ids",[]))
-    images=[dict(r,seq=review,role="output_frame",segment=sid) for r in observed.get("frames",[]) if r["id"] in labels]
-    from longvideoharness.repair.attribution.repair_context import source_context, previous_attempts, record_context, output_windows
-    from longvideoharness.repair.attribution.provider import measured_judge, ContextOverflow
-    clip_versions=[seq for seq in store.get(review)["inputs"] if store.get(seq)["kind"]=="clip_version"]
-    chain=list(ancestors(store,clip_versions[0])) if len(clip_versions)==1 else []
-    originals, missing = source_context(chain,seg)
-    expectation=item("requirement","review_requirement",review,text=target["requirement"],segment=sid)
-    for label in sorted(labels):
-        evidence=next((r for r in images if r["id"]==label),{})
-        path=Path(evidence.get("image") or "")
-        if (not path.is_file() or evidence.get("sha256") and filehash(path)!=evidence["sha256"]):
-            missing.append("output_frame/"+label)
-    question=dict(dimension=target.get("dimension","render_requirement"),
-                  subject=target.get("scope"),observation=cited["observation"])
-    windows=[]
-    dimension=question["dimension"]
-    if dimension=="render_requirement" or dimension.startswith(("V-D","V-E","V-F","MV-")):
-        windows,absent=output_windows(store,review,sid,target.get("interval"))
-        missing.extend(absent)
-    if dimension.startswith("MV-") and not boundary_rows:
-        missing.append("adjacent_selected_clip_for_cross_shot_comparison")
-    boundary_ids={r["id"] for r in boundary_rows}
-    intent=[expectation,*originals,*images,*(r for r in windows if r["id"] not in boundary_ids),*boundary_rows]
-    from longvideoharness.repair.verification.cut_observation import submitted_request
-    request_seq=review
-    if len(clip_versions)==1:
-        try:
-            request_seq=submitted_request(store,clip_versions[0])
-            actual=store.get(request_seq)["data"]
-            actual_params=actual.get("params",actual)
-            if actual.get("prompt")!=native["submitted_prompt"]:
-                missing.append("version_matched_submitted_text")
-            for field in ("reference_image_paths","image_path","last_image_path","reference_audio_paths"):
-                if actual_params.get(field)!=native["params"].get(field) and (actual_params.get(field) or native["params"].get(field)):
-                    missing.append("version_matched_"+field)
-        except (ValueError,KeyError):
-            missing.append("submitted_request_version")
-    else:
-        missing.append("selected_clip_version")
-    req=item("submitted","submitted_prompt",request_seq,text=native["submitted_prompt"],segment=sid)
-    shots=[{k:v for k,v in shot.items() if k!="source_text"} for shot in seg.get("shots",[])]
-    board_event=next((e for e in chain if e["kind"].startswith("storyboard_") and e["key"]==sid
-                      and e["data"].get("shots")==seg.get("shots")),None)
-    board=item("board","storyboard",board_event["seq"] if board_event else review,text=shots,segment=sid,
-               basis="storyboard_version" if board_event else "reviewed_segment_snapshot")
-    rows=[*intent,board,req]
-    materials={Path(memory.media(m["selected"])).resolve():m for m in native.get("materials",[]) if m.get("selected")}
-    for i,path in enumerate(native["params"].get("reference_image_paths") or []):
-        path=memory.media(path)
-        if not path or not Path(path).is_file():
-            missing.append(f"submitted_attachment/{i}")
-        else:
-            material=materials.get(Path(path).resolve(),{})
-            brief=material.get("brief")
-            scope=reference_scope(material.get("role","attachment"),brief,
-                                  asset=bound_asset(chain,brief),metadata=material)
-            rows.append(item(f"ref-{i}","reference_image",request_seq,image=path,segment=sid,
-                             slot=f"reference_image_paths[{i}]",brief=brief,reference_scope=scope))
-    for field,role in (("image_path","first_frame"),("last_image_path","last_frame")):
-        path=native["params"].get(field)
-        if path:
-            path=memory.media(path)
-            if Path(path).is_file():
-                rows.append(item(field,role,request_seq,image=path,segment=sid,
-                                 slot=field,reference_scope=reference_scope(role,None)))
-            else:
-                missing.append("submitted_"+field)
-    if native["params"].get("reference_audio_paths") or native["params"].get("first_clip_path"):
-        missing.append("submitted_audio_or_video_reference_review")
-    if not images and not boundary_rows:
-        missing.append("cited_output_frames")
-    if missing:
-        strategy=dict(action="collect_evidence",reason="缺少可定位的原文、附件或画面证据",missing=missing)
-        record_context(store,review,"incomplete",rows,missing)
-        seq=store.record("best3_strategy",fingerprint([review,target]),
-                         dict(target=target,decision=dict(strategy=strategy),items=rows),inputs=[review])
-        return seq,dict(strategy,impact="unknown")
-    history=previous_attempts(store,review,sid,target)
-    context_question=dict(question,pre_repair_decision=True)
-    if history:
-        context_question["previous_attempts"]=history
-        context_question["history_use"]="Previous attempts are hypotheses and outcomes, not original requirements or causal proof."
-    try:
-        # The visual comparison needs the selected references and their binding scope.
-        # Derived board and request text are reserved for attribution.
-        references = [row for row in rows if row["role"] in ("reference_image", "first_frame", "last_frame")]
-        recheck_rows = [*intent, *references]
-        record_context(store,review,"recheck",recheck_rows,[])
-        verified=recheck(measured_judge(store,review,"recheck",api.judge),question,recheck_rows)
-        record_context(store,review,"attribution",rows,[],history)
-        def select_strategy(diagnosis, options, valid):
-            return repair_experience.consult(store,review,seg,native,target,diagnosis,rows,options,valid,api.judge)
-        verdict=decide(measured_judge(store,review,"attribution",api.judge),context_question,verified,rows,
-                       retry_eligible=native["params"].get("seed") in (None,-1), select_strategy=select_strategy)
-    except ContextOverflow as exc:
-        record_context(store,review,"incomplete",rows,["context_budget"],history)
-        verdict=dict(review=dict(impact="unknown"), strategy=dict(action="collect_evidence",reason=str(exc)))
-    seq=store.record("best3_strategy",fingerprint([review,target]),dict(target=target,decision=verdict,items=rows),inputs=[review])
-    return seq,dict(verdict["strategy"],impact=verdict["review"].get("impact","unknown"))
 
 
 def original_request(store,version,native):
@@ -205,11 +94,43 @@ def revised_reference(store,command,native,strategy,data,path):
     folder=Path(path).with_suffix(".refs")/str(index)
     folder.mkdir(parents=True,exist_ok=True)
     change=strategy["change"]
-    result=production_host().generate_image(
-        prompt="Edit the requested property. Preserve other visible content. "+encode(
-            dict(change=change,preserve=strategy["fixed"])),image_paths=[original],model=data["image_it2i_model"],
-        save_dir=str(folder),session_id=data.get("session_id"),video_ratio=data.get("video_ratio","16:9"))
-    if not result or not Path(result[0]).is_file(): return None
+    from ..attempt_budget import reserve, close
+    material = next((m for m in native.get("materials",[]) if m.get("selected")==original),{})
+    brief = material.get("brief") or {}
+    target = (brief.get("look_id") if isinstance(brief,dict) else None) or material.get("id")
+    if not target:
+        target = "reference/" + filehash(original)
+    op = f"edit/{command}/{index}"
+    slot, fresh = reserve(store,"image",target,op,origin="edit_reference",limit=3,history=1,
+                          change=fingerprint([filehash(original),change]),inputs=[command])
+    render_key = f"{command}/{index}"
+    if fresh:
+        result=production_host().generate_image(
+            prompt="Edit the requested property. Preserve other visible content. "+encode(
+                dict(change=change,preserve=strategy["fixed"])),image_paths=[original],model=data["image_it2i_model"],
+            save_dir=str(folder),session_id=data.get("session_id"),video_ratio=data.get("video_ratio","16:9"))
+        if not result or not Path(result[0]).is_file():
+            return None
+        store.record("best3_reference_render",render_key,
+                     dict(path=str(result[0]),sha256=filehash(result[0])),inputs=[slot])
+    else:
+        saved = store.latest("best3_reference_edit",render_key)
+        if saved:
+            edit = store.get(saved)["data"]
+            if (not edit["accepted"] or filehash(original)!=edit["original_sha256"]
+                    or filehash(edit["candidate"])!=edit["candidate_sha256"]):
+                return None
+            refs = list(native["params"]["reference_image_paths"])
+            refs[index] = edit["candidate"]
+            return dict(native["params"], reference_image_paths=refs)
+        rendered = store.latest("best3_reference_render",render_key)
+        if not rendered or store.get(rendered)["inputs"] != [slot]:
+            return None
+        recovered = store.get(rendered)["data"]
+        result = [recovered["path"]]
+        if not Path(result[0]).is_file() or filehash(result[0]) != recovered["sha256"]:
+            return None
+    close(store, slot, path=result[0])
     if data.get("non_graphic") and not production_host().allowed_reference(result[0],data): return None
     verdict=api.judge(read_prompt("repair", "video_choices_revised_reference_request", context=encode(dict(change=change,fixed=strategy["fixed"]))),[original,result[0]])
     accepted=verdict.get("improved") is True and verdict.get("preserved") is True and bool(verdict.get("reason"))

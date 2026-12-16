@@ -44,8 +44,17 @@ def measured_judge(store, review, stage, delegate):
                      prompt_digest=fingerprint(prompt))
         if fits:
             summary.update(prompt=prompt,media=list(map(str,paths)))
-        store.record("repair_model_input",fingerprint([review,stage,summary]),summary,inputs=[review])
+        request = store.record("repair_model_input",fingerprint([review,stage,summary]),summary,inputs=[review])
         if not fits:
             raise ContextOverflow("单次归因上下文超出上限，需缩小取证范围")
-        return delegate(prompt,paths)
+        from time import monotonic_ns
+        started = monotonic_ns()
+        status = "error"
+        try:
+            result = delegate(prompt,paths)
+            status = "returned"
+            return result
+        finally:
+            store.record("repair_model_call", f"{request}/{started}",
+                         dict(stage=stage, status=status, elapsed_ns=monotonic_ns()-started), inputs=[request])
     return call

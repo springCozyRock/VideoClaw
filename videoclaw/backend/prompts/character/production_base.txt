@@ -1,11 +1,13 @@
-<instructions>
-Show four views on a single canvas in order: frontal head-and-shoulders portrait, front full-body, side full-body, rear full-body. Show the entire figure from crown to feet or extremities in the last three views, at the same scale in a natural stance. Use pure white (#FFFFFF) throughout and even lighting. Depict this character and the items worn in this look. Match the subject’s specified anatomy, posture and appearance in every view. Use each attachment only for its assigned features.
-Keep all empty areas uniformly pure white (#FFFFFF), evenly lit, with no scenery, gradients, ground shadows or decorative dividers. Define pale subjects with outlines and their own shading. Retain the identifying features and proportions of the head, face, torso and limbs. Use the project’s shared rendering technique. Read the name as an identity label and draw the anatomy, surface markings and possessions specified for this subject. Apply scene mood and temporary effects in the shots.
-<variant>Use the first attachment as the selected base. Preserve identifying features that survive the specified change; apply the target anatomy, age and wardrobe consistently across all four views.</variant>
-</instructions>
+A horizontal character turnaround on a continuous pure white canvas. Show exactly four unlabeled depictions of one subject in this left-to-right sequence.
+First, one large frontal head-and-shoulders portrait.
+Second, a complete straight-on front view. Head, chest, hips and feet all face the camera squarely. Show both sides symmetrically.
+Third, a complete side view. The whole body and face are in true 90-degree profile.
+Last, a complete back view. Face and chest point directly away from us.
+Use one row with clear white gaps. The last three figures have the same height, same anatomy and same neutral stance. Keep every extremity visible within the image.
 
-<inputs>
-Project style: {style}
-Brief: {brief}
-Reference attachments and their purposes, in order: {sources}
-</inputs>
+{brief}
+{style}
+{sources}
+<variant>Preserve the first attachment's identity through the specified change. Apply the target anatomy, age and wardrobe consistently to all four views.</variant>
+When an identity reference is supplied use the figure in that image as the model for the entire sheet. Preserve its body plan, how it stands and moves, which limbs support its weight and which are arms or hands. These visible features take precedence over generic species conventions. Preserve face, proportions, markings, clothing, handedness and worn equipment across the entire row. Follow the written brief for unseen details and explicitly requested changes.
+Even light on seamless pure white (#FFFFFF). Leave blank space under the figures. No environment, dividers, typography, labels, signatures or watermarks.

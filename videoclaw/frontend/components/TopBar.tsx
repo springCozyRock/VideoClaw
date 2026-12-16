@@ -7,6 +7,7 @@ import {
   VIDEO_RATIOS,
   VIDEO_RESOLUTIONS,
   VIDEO_GENERATION_MODES, segmentModels,
+  assistanceLabels, type Assistance,
   type ProviderGroup,
   type VideoGenerationMode,
 } from '@/config/models';
@@ -34,6 +35,7 @@ export interface ModelConfig {
   video_first_frame_model: string;
   video_start_end_model: string;
   video_reference_model: string;
+  assistance?: Assistance;
   video_generation_mode: VideoGenerationMode;
   video_ratio: string;
   video_resolution: string;
@@ -152,7 +154,11 @@ function ModelSelector({
       : config.video_generation_mode === 'reference'
         ? config.video_reference_model
         : config.video_first_frame_model;
-  const activeVideoProviders = config.video_generation_mode === 'segment' ? segmentModels :
+  const activeVideoProviders = config.video_generation_mode === 'segment'
+    ? config.assistance === 'repair'
+      ? segmentModels.map(group => ({...group, models: group.models.filter(model => model.id.startsWith('wan'))}))
+      : segmentModels
+    :
     config.video_generation_mode === 'start_end_frame'
       ? startEndVideoProviders
       : config.video_generation_mode === 'reference'
@@ -219,6 +225,7 @@ function ModelSelector({
           <label className="flex flex-col gap-1">
             <span className="text-[10px] text-gray-400 font-medium">视频生成方式</span>
             <select
+              disabled={Boolean(config.assistance)}
               value={config.video_generation_mode}
               onChange={e => updateVideoMode(e.target.value as VideoGenerationMode)}
               className="bg-gray-50 border border-gray-200 rounded-lg px-2 py-1.5 text-xs text-gray-700 outline-none w-full"
@@ -228,6 +235,11 @@ function ModelSelector({
               ))}
             </select>
           </label>
+          {config.video_generation_mode === 'segment' && (
+            <div className="col-span-2 text-xs text-gray-600">
+              长视频策略 · {config.assistance ? assistanceLabels[config.assistance] + '（已固定）' : '跟随服务器'}
+            </div>
+          )}
           <label className="flex flex-col gap-1">
             <span className="text-[10px] text-gray-400 font-medium">{activeVideoLabel}模型</span>
             <ProviderSelect value={activeVideoModel} providers={activeVideoProviders} onChange={updateActiveVideoModel} />

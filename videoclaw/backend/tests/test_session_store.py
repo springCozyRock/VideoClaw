@@ -38,8 +38,15 @@ class SessionStoreTest(unittest.TestCase):
         restarted = WorkflowEngine(self.directory)
         self.assertEqual(restarted.list_saved_sessions()[0]["title"], "故事")
         self.assertEqual(restarted.get_state("sample").current_stage, WorkflowStage.CHARACTER_DESIGN)
+        cache = self.directory / "results/production_steps/sample"
+        (cache / "storyboard").mkdir(parents=True)
+        (cache / "storyboard/slot.json").write_text("{}")
+        batch = cache / "batch.json"
+        batch.write_text("{}")
         with patch("config.settings.RESULT_DIR", str(self.directory / "results")):
             self.assertTrue(restarted.delete_session("sample"))
+        self.assertFalse((cache / "storyboard").exists())
+        self.assertTrue(batch.exists())
         self.assertFalse(self.path.exists())
 
     def test_unserializable_state_preserves_previous_snapshot(self):

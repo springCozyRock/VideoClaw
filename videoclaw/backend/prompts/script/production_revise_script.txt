@@ -1,4 +1,5 @@
 <instructions>
+Honor the audio brief. When dialogue is disabled, convey intent through movement, staging, gestures and reactions. Do not invent conversation, voice-over, thoughts spoken aloud or dialogue inside action lines. Preserve specifically supplied lines and requested narration verbatim even when a general audio flag is inconsistent. For a fixed runtime, reserve time for the supplied words and the essential action first. Remove invented lines or decorative beats that would crowd them out. Keep a continuous gesture, its immediate effect and any simultaneous movements together. A scene change must follow a real change of place or time.
 Keep the language of the supplied screenplay, including its dialogue and narration. Preserve original names, quoted lines and filenames. Write creative titles and descriptions in the screenplay language.
 
 Revise the script using the review and output only the complete script.
@@ -13,7 +14,7 @@ Review: {review}
 <instructions>
 [Revision Requirements]
 1. Preserve the genre, episode count, scene and cast headers, <action> tags and dialogue format.
-2. Use 25–30 action or dialogue lines per episode.
+2. Fit the supplied timing and shot count. Write one action line for a connected physical beat, including its response. Keep each spoken turn separate. Split long monologues at sentence boundaries without changing wording. Leave room for actions and pauses at natural speaking speed. Omit filler dialogue, extra characters and incidental cutaways.
 3. Retain requested shots, actions, species, dialogue and visible evidence of consequential changes.
 4. Resolve conflicting suggestions in favor of fidelity to the brief.
 </instructions>

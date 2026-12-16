@@ -50,6 +50,16 @@ def proposals(memory, clip, data, neighbors=None):
     if not native["params"].get("model","").startswith("wan"):
         return []
     seg, review = record["segment"], record["review"]
+    from .attempt_budget import policy as repair_policy, snapshot
+    mode = repair_policy(store)
+    history = max(1,len(set(clip.get("versions", ())) | set(clip.get("records", {}))))
+    if mode == "on":
+        usage = snapshot(store,"video",seg["segment_id"],history=history)
+        if usage.pending or usage.used >= 2:
+            store.record("repair_stop",seg["segment_id"],dict(
+                reason="pending_receipt" if usage.pending else "automatic_candidate_limit"),
+                inputs=[record["version"],review])
+            return []
     observed = store.get(review)["data"]
     issues={v["id"]:v for v in observed["results"]}
     items = []
@@ -98,6 +108,12 @@ def proposals(memory, clip, data, neighbors=None):
             boundary=dict(neighbor=shared,side=decision.get("boundary"),finding=verdict) if shared else None
             item = dict(boundary=boundary,dependency=dependency,plan=seq,strategy=strategy,target=t,eligible=bool(executable))
             store.record("film_proposal",cache,item,inputs=[review,seq])
+        if mode != "off":
+            from ..attribution.evidence import route
+            decision = route(store,seg["segment_id"],record["version"],review,t,
+                             item["plan"],item["strategy"],mode=mode,history=history)
+            if mode == "on" and not decision["videos"]:
+                item = dict(item, eligible=False)
         if not item["eligible"]:
             strategy=item["strategy"]
             store.record("film_action",action_key,dict(action="keep",suggested_change=strategy.get("change"),

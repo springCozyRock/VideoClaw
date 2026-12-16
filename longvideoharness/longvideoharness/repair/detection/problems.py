@@ -2,12 +2,13 @@
 from longvideoharness.repair.detection.native import digest
 from longvideoharness.repair.detection.protocol import allowed_tags
 from longvideoharness.repair.detection.protocol import TAGS
+from .protocol.catalog import canonical
 
 
 TYPES = {"S": "storyboard", "I": "single_keyframe", "MI": "episode_keyframes",
          "V": "shot_video", "MV": "episode_video"}
-AUX_TYPES = {"SBound": "storyboard", "REF": "reference_binding",
-             "REF_ASSET": "reference_asset", "REF_USE": "reference_binding"}
+CHECK_TYPES = {"T1": "script", "T2": "script", "S2": "storyboard", "A1": "reference_asset",
+               "A2": "reference_binding", "A3": "generation_request"}
 KEYFRAMES = {"keyframe", "first_frame", "last_frame", "grid"}
 SEVERITIES = ("minor", "moderate", "major", "critical")
 
@@ -103,6 +104,10 @@ def target_rows(kind, rows, scope, cited):
         return [r for r in rows if r["id"] == scope]
     if kind == "episode_keyframes":
         return [r for r in rows if r["role"] in KEYFRAMES]
+    if kind == "script":
+        return [r for r in rows if r["role"] == "script_span"]
+    if kind == "generation_request":
+        return [r for r in rows if r["role"] == "submitted_prompt" or r.get("request_image_number")]
     if kind == "storyboard":
         boards = [r for r in rows if r["role"] == "storyboard"]
         return [r for r in boards if r["id"] in cited] or boards
@@ -116,7 +121,7 @@ def instances(session, task, rows, results):
         if result["status"] != "detected":
             continue
         dimension = result["dimension"]
-        kind = TYPES.get(dimension.split("-")[0]) or AUX_TYPES[task["group"]]
+        kind = TYPES.get(dimension.split("-")[0]) or CHECK_TYPES[canonical(task["group"])]
         for finding in result["findings"]:
             evidence, locations = [], []
             for n, citation in enumerate(finding["evidence"], 1):

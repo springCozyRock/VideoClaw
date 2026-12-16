@@ -3,7 +3,8 @@ import re
 from pathlib import Path
 
 from core.production import capabilities, render
-from core.production_speech import clean_old_visual, narrative_text, render_speech
+from core.production_speech import clean_old_visual, fits_audio, narrative_text, render_speech, voice_load, voice_samples
+from .ownership import shared_views
 from .assets import project_style
 from .references import slots
 
@@ -31,12 +32,18 @@ def _bench_speech(source, content, *, legacy=False):
     return lines
 
 
-def _performance_lines(shot):
+def _performance_lines(shot, actor_labels):
     lines = []
     for beat in shot.get("performance_beats", []):
         cue = f" ({beat['cue']})" if beat.get("cue") else ""
+        actor = beat["actor"]
+        look = beat.get("actor_look_id")
+        if look and actor_labels is not None:
+            if look not in actor_labels:
+                raise ValueError(f"Missing reference for performing actor {actor}")
+            actor += f" ({actor_labels[look]})"
         lines.append(
-            f"{beat['phase'].capitalize()} of the shot{cue}: {beat['actor']} — {beat['action']} "
+            f"{beat['phase'].capitalize()} of the shot{cue}: {actor} — {beat['action']} "
             f"Visible result: {beat['visible_result']}"
         )
     if shot.get("performance_hold"):
@@ -44,10 +51,10 @@ def _performance_lines(shot):
     return lines
 
 
-def _shot_text(shot, *, previous=False, wan_audio=False, performance=False):
+def _shot_text(shot, *, previous=False, wan_audio=False, performance=False, actor_labels=None):
     content = shot["content"].strip()
     if performance:
-        lines = _performance_lines(shot)
+        lines = _performance_lines(shot, actor_labels)
         if lines:
             content += "\nPerformance:\n" + "\n".join(lines)
     if not previous and "speech" in shot:
@@ -98,7 +105,7 @@ def _legacy_shot_text(shot):
     return " ".join(parts)
 
 
-def timeline(seg, edit=None, *, wan_audio=False, performance=False):
+def timeline(seg, edit=None, *, wan_audio=False, performance=False, actor_labels=None):
     # The editor stores its default timeline as plain text, including older formats below.
     if (wan_audio or performance) and edit and edit == timeline(seg):
         edit = None
@@ -107,7 +114,8 @@ def timeline(seg, edit=None, *, wan_audio=False, performance=False):
     for shot in seg["shots"]:
         end = elapsed + shot["duration"]
         prefix = f"Shot {shot['shot_number']} [{elapsed:g}–{end:g}s] "
-        lines.append(prefix + _shot_text(shot, wan_audio=wan_audio, performance=performance))
+        lines.append(prefix + _shot_text(shot, wan_audio=wan_audio, performance=performance,
+                                         actor_labels=actor_labels))
         if edit:
             old_prefix = f"镜头{shot['shot_number']} [{elapsed:g}–{end:g}s] "
             previous_default.append(old_prefix + _shot_text(shot, previous=True))
@@ -147,7 +155,12 @@ def video_request(seg, rows, data, edit=None):
             desc=b.get("purpose") or b.get("state")
         bindings.append(f"{label}{i}: {desc}")
     wan_audio = caps["model"].startswith("wan3.0")
-    shot_timeline = timeline(seg, edit, wan_audio=wan_audio, performance=mode == "multiref2v")
+    actor_labels = {row["brief"]["look_id"]: f"{label}{i}" for i, row in enumerate(rows, 1)
+                    if mode == "multiref2v" and "look_id" in row["brief"]}
+    if mode == "multiref2v":
+        bindings.extend(shared_views([row["brief"] for row in rows], label))
+    shot_timeline = timeline(seg, edit, wan_audio=wan_audio, performance=mode == "multiref2v",
+                             actor_labels=actor_labels)
     prompt=render("video",mode,bindings="\n".join(bindings),timeline=shot_timeline,
                   style=project_style(data),continuity=seg.get("continuity_note",""))
     cast_lines = []
@@ -168,23 +181,15 @@ def video_request(seg, rows, data, edit=None):
     if not edit and all(shot.get("speech") == [] for shot in seg["shots"]):
         prompt += "\n<instructions>\nNo dialogue or narration in this segment. Retain the ambient sound indicated by the shots.\n</instructions>"
     voices = data.get("voice_references") or {}
-    spoken = {item["speaker"].strip().casefold() for shot in seg["shots"] for item in (shot.get("speech") or [])}
-    samples = {}
-    for name, path in voices.items():
-        if name.casefold() in spoken:
-            samples.setdefault(path, []).append(name)
+    samples = voice_samples(voices, (item for shot in seg["shots"] for item in shot.get("speech") or []))
     extra = {}
     endpoints = mode == "fflf2v"
     if samples:
-        import wave
         if not caps["model"].startswith("wan3.0"):
             raise ValueError("Voice references require Wan 3.0")
-        seconds = 0.0
         for index, (path, names) in enumerate(samples.items(), 1):
-            with wave.open(str(path), "rb") as audio:
-                seconds += audio.getnframes() / audio.getframerate()
             prompt += f"\n<references>\n{', '.join(names)}: match the voice timbre in Audio {index}. Speak only the scripted lines.\n</references>"
-        if seconds > 15 or len(samples) > 5:
+        if not fits_audio(voice_load(samples, {})):
             raise ValueError("The speaking cast in this segment needs at most five WAV samples totaling 15 seconds")
         extra["reference_audio_paths"] = list(samples)
     clips = data.get("video_references") or []

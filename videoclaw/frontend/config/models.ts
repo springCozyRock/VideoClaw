@@ -20,6 +20,13 @@ export const VIDEO_GENERATION_MODES: Array<{ id: VideoGenerationMode; label: str
     { id: 'reference', label: '参考图生视频', ability: 'reference_to_video', modelKey: 'video_reference_model' },
 ];
 
+export const assistanceLabels = {
+    basic: '基础生成',
+    memory: '跨镜头记忆',
+    repair: '跨镜头记忆 + 自动修复',
+} as const;
+export type Assistance = keyof typeof assistanceLabels;
+
 export const segmentModels: ProviderGroup[] = [
     { provider: 'dashscope', label: 'Wan 3.0', models: ['wan3.0-video','wan3.0-video-prime'].map(id => ({id,label:id})) },
     { provider: 'ark', label: 'Seedance 2.5', models: ['doubao-seedance-2-5-260628','doubao-seedance-2-5-flash-261115'].map(id => ({id,label:id})) },

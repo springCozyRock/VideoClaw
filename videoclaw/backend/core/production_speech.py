@@ -118,6 +118,30 @@ def clean_old_visual(content, spoken):
     return _remove_speech(content, spoken).strip(" \n，：,:")
 
 
+def voice_samples(voices, lines):
+    """Return one entry per WAV file in reference order, including shared voices."""
+    spoken = {line["speaker"].strip().casefold() for line in lines}
+    samples = {}
+    for name, path in voices.items():
+        if name.casefold() in spoken:
+            samples.setdefault(path, []).append(name)
+    return samples
+
+
+def voice_load(samples, lengths):
+    import wave
+
+    for path in samples:
+        if path not in lengths:
+            with wave.open(str(path), "rb") as stream:
+                lengths[path] = stream.getnframes() / stream.getframerate()
+    return {(path, lengths[path]) for path in samples}
+
+
+def fits_audio(samples):
+    return len(samples) <= 5 and sum(length for _, length in samples) <= 15
+
+
 def speech_seconds(words):
     """Voiced time and phrase breaks, excluding the shot's entry and release."""
     cjk = r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]"
@@ -148,3 +172,66 @@ def speech_floor_ms(items):
         elapsed += seconds
     # Plan in integer milliseconds so planning and shot allocation agree at boundaries.
     return ceil(round(1000 * (elapsed + 1.6), 6)) if elapsed else 0
+
+
+def split_long_turns(agent, units, raw_lines, max_seconds):
+    """Split only explicit dialogue that cannot fit a request, never a published shot."""
+    output = []
+    limit = 1000 * max_seconds
+    for unit in units:
+        raw = raw_lines[unit["line_number"] - 1].lstrip()
+        line = unit["text"]
+        turn = agent._dialogue_parts(line) if unit["is_dialogue"] and not raw.lower().startswith("<action>") else None
+        if not turn:
+            output.append(unit)
+            continue
+        speaker, delivery, words = turn
+
+        def fits(text):
+            return speech_floor_ms([speech_item(speaker, text, direction=delivery)]) <= limit
+
+        if fits(words):
+            output.append(unit)
+            continue
+        # The source line and paragraph stay on every piece. Repeating the
+        # speaker label does not add any spoken words.
+        remaining = words
+        parts = []
+        while not fits(remaining):
+            cuts = [m.end() for m in re.finditer(r"[。！？!?；;]+[”’」']*\s*|\.(?=\s|$)\s*", remaining)]
+            cut = next((i for i in reversed(cuts) if fits(remaining[:i])), None)
+            if not cut:
+                break
+            parts.append(remaining[:cut])
+            remaining = remaining[cut:]
+        if not parts or not fits(remaining):
+            output.append(unit)
+            continue
+        prefix = line[:line.rfind(words)]
+        for part in [*parts, remaining]:
+            output.append(dict(unit, text=prefix + part.strip(), source_unit_id=unit["unit_id"]))
+    if len(output) != len(units):
+        for i, unit in enumerate(output, 1):
+            unit.setdefault("source_unit_id", unit["unit_id"])
+            unit["unit_id"] = f"U{i:03d}"
+    return output
+
+
+def requested_speech(brief):
+    """Extract explicit lines in a structured brief, without inferring speech from prose."""
+    if not isinstance(brief, str) or "{" not in brief:
+        return []
+    try:
+        spec = json.loads(brief[brief.index("{"):])
+    except ValueError:
+        return []
+    if not isinstance(spec, dict):
+        return []
+    details = spec.get("modality_details") or spec
+    text = details.get("text") if isinstance(details, dict) else None
+    script = (text if isinstance(text, dict) else spec).get("script")
+    if not isinstance(script, list):
+        return []
+    return [{kind: row[kind].strip()} for row in script if isinstance(row, dict)
+            for kind in ("narration", "dialogue")
+            if isinstance(row.get(kind), str) and row[kind].strip()]

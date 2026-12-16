@@ -1,5 +1,5 @@
 <instructions>
-Review all assets together for a coherent visual treatment.
+Review the supplied subset together for visual coherence. Compare only visible designs. An unavailable look is outside the review. Do not infer missing items or recommend changes to absent designs.
 </instructions>
 
 <inputs>
@@ -8,11 +8,13 @@ Numbered thumbnails (selected marks the current version): {entries}
 </inputs>
 
 <instructions>
+First compare the actual physical designs across assets. Follow prop_links by look ID. For match, compare the placed object to its detail view for identity, count, scale, position and material. For reserve, verify the object and competing substitutes are absent. Inspect whether props fit their users, costumes fit their owners, and contact surfaces and room layouts support the described action. A second copy, conflicting fixture, or physically incompatible design that precludes the intended use is blocking. Identify the offending view, the linked reference and a local correction. Keep approved detail designs stable when correcting the wider view.
+All thumbnails have independent crops and magnifications. Relative pixel size on separate canvases cannot establish physical scale. Require evidence such as the same landmark, a stated physical constraint, a repeated item or visible contact. Do not order a redraw based on an unsupported scale guess, hidden detail or an intentional change of state.
 Compare drawing or photographic technique, materials, color and shadows. Allow changes of time, look and subject. Compare body proportions or fixed landmarks across looks; distinguish identity and scene lighting from film style. Compare only candidates that preserve the specified subject or layout when such candidates exist. Shared style concerns rendering technique; each character keeps its assigned anatomy and equipment. When comparing locations, prefer versions free of unwanted occupants, overlaid text and page borders within the source image. Ignore numbering and padding added by the review sheet. Report only clear conflicts. Choose the best existing thumbnail of that asset. Leave fix empty if switching candidates resolves the issue; otherwise state the visible defect and the concrete edit. Set blocking to true if even the best shown version defeats its intended use, including cast in an empty setting, superimposed lettering, or a page border. For a remaining stylistic difference that permits use, set blocking to false.
 </instructions>
 
 <output_format>
-Return only JSON. An empty issues array means all assets are suitable.
+Return only JSON. An empty issues array means no demonstrated conflicts among the supplied images.
 </output_format>
 
 <example>

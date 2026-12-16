@@ -6,6 +6,10 @@ from longvideoharness.adapters.production import production_host
 from longvideoharness.memory.l1_context.reference_selection import fingerprint
 from longvideoharness.background_jobs import cue
 from longvideoharness.repair.detection.native import filehash
+from longvideoharness.repair.attribution.evidence import route, intervention_key
+from longvideoharness.repair.planning.attempt_budget import policy, active_version
+from longvideoharness.repair.verification.acceptance import accept
+from .round_reservation import settle_round
 
 
 def rank_videos(paths, criteria, store, *, boundary=None):
@@ -19,7 +23,9 @@ def schedule_video_choices(memory, seg, clip, version, ticket, data, *, approved
     store=memory.store
     baseline=clip["selected"]
     native=clip["records"][baseline]
-    # Budget is per original video version, even when a later review is revised.
+    mode = policy(store)
+    sid = seg["segment_id"]
+    history = max(1, len(set(clip.get("versions", ())) | set(clip.get("records", {}))))
     key=approved["key"] if approved else fingerprint([seg["segment_id"],version])
     clip["best3_video"]=dict(key=key,baseline=baseline)
     def repair(_):
@@ -38,7 +44,6 @@ def schedule_video_choices(memory, seg, clip, version, ticket, data, *, approved
         if not targets: return dict(selected=baseline)
         paths=[baseline]
         winner=baseline
-        feedback=[failures[t["id"]]["observation"] for t in targets]
         plans=[]
         for t in ([] if approved else targets):
             plan_id,strategy=api.live_strategy(memory,seg,native,review,observed,t)
@@ -52,8 +57,11 @@ def schedule_video_choices(memory, seg, clip, version, ticket, data, *, approved
         if approved:
             plans=[(approved["plan"],approved["strategy"],approved["target"])]
         if not plans: return dict(selected=baseline)
-        for label in (("B",) if approved else ("B","C")):
-            if store.latest("best3_assembly",key): break
+        # A single admission executes exactly one candidate. A failed B is never
+        # permission to replay the same plan as C.
+        def run_candidate(label):
+            nonlocal winner
+            if store.latest("best3_assembly",key): return
             rid=key+"-"+label
             path=str(Path(baseline).with_name(Path(baseline).stem+"_"+label+".mp4"))
             if approved:
@@ -61,7 +69,23 @@ def schedule_video_choices(memory, seg, clip, version, ticket, data, *, approved
             plan_id,strategy,target=plans[0]
             action=strategy["action"]
             if action=="retry_original_once" and label!="B":
-                break
+                return
+            existing = store.latest("best3_video_render", rid)
+            if not existing and mode == "on":
+                from ...verification.cut_observation import submitted_request
+                request_id = submitted_request(store, version)
+                snapshot = store.latest("submitted_media_snapshot", str(request_id))
+                actual_hashes = production_host().media_snapshot(native["params"])
+                if actual_hashes is None or (actual_hashes or snapshot) and (
+                        not snapshot or store.get(snapshot)["data"]["hashes"] != actual_hashes):
+                    store.record("repair_stop", sid, dict(reason="attachment_version_changed"),
+                                 inputs=[version,plan_id])
+                    return
+            if not existing and mode != "off":
+                decision = route(store, sid, version, review, target, plan_id, strategy,
+                                 mode=mode, history=history)
+                if mode == "on" and not decision["videos"]:
+                    return
             prompt=native["submitted_prompt"]
             candidate_board=seg
             if action=="repair":
@@ -69,17 +93,24 @@ def schedule_video_choices(memory, seg, clip, version, ticket, data, *, approved
             params=native["params"]
             if action=="retry_original_once":
                 original=api.original_request(store,version,native)
-                if not original: break
+                if not original: return
                 prompt,params=original["prompt"],original["params"]
+            if not existing and action == "repair":
+                params = api.prepare_media(store, plan_id, native, strategy, data, path)
+                if params is None:
+                    return
+            dependency = [neighbor["segment"],neighbor["seq"]] if boundary else None
             command,fresh=api.reserve_round(store,key,rid,path,prompt,[version,review,plan_id],
-                                        action=action,params=params,segment=seg["segment_id"],film=approved["film"] if approved else None,
+                                        action=action,params=params,segment=sid, history=history,
+                                        change=intervention_key(strategy), dependency=dependency,
+                                        max_draws=2 if mode=="on" else 3, film=approved["film"] if approved else None,
                                         units=approved["units"] if approved else 1, limit=approved["limit"] if approved else 5)
-            if command is None: break
+            if command is None: return
             if fresh:
-                if action=="repair":
-                    params=api.prepare_media(store,command,native,strategy,data,path)
-                    if params is None: break
-                if store.latest("best3_assembly",key): break
+                if store.latest("best3_assembly",key):
+                    from longvideoharness.repair.planning.attempt_budget import close
+                    close(store, store.get(command)["data"]["reservation"], state="not_submitted")
+                    return
                 store.record("best3_round_request",rid,dict(prompt=prompt,params=params,action=action,board=candidate_board,strategy=strategy),inputs=[command])
                 production_host().submit_video(memory, seg["segment_id"], command, prompt, path, params)
             else:
@@ -91,7 +122,8 @@ def schedule_video_choices(memory, seg, clip, version, ticket, data, *, approved
                     receipt=api.accepted_round(store,command)
                     if receipt:
                         production_host().resume_video(json.loads(receipt["data"])["task_id"],path)
-            if not production_host().usable_video(path): break  # an uncertain paid attempt is never submitted twice
+            if not production_host().usable_video(path): return  # an uncertain paid attempt is never submitted twice
+            settle_round(store, command, path)
             stored=store.latest("best3_video_candidate",rid)
             if stored is None:
                 record=dict(native,storyboard_candidate=candidate_board,params=params,submitted_prompt=prompt,original_prompt=prompt,rewrite=None)
@@ -108,28 +140,26 @@ def schedule_video_choices(memory, seg, clip, version, ticket, data, *, approved
             paths.append(path)
             criteria=observed["targets"]
             ranking=api.rank_videos(paths,criteria,store,**({"boundary":boundary} if boundary else {}))
-            if approved and ranking.get("best")=="B":
-                req="R"+str(criteria.index(target)+1)
-                order=ranking.get("presentation_order",[])
-                base_label="ABC"[order.index(0)] if 0 in order else ""
-                if ranking.get("versions",{}).get(base_label,{}).get(req,{}).get("verdict")!="conflict":
-                    ranking=dict(ranking,best="A",resolved=False,reason="Chosen target was not verified on original")
+            ranking = accept(ranking, criteria, target, strict=mode=="on")
+            verify = data.get("_verify_candidate")
+            if verify and ranking.get("best") == "B" and not verify(path, store.get(stored)["data"]["record"]):
+                ranking = dict(ranking, best="A", resolved=False, comparison_status="failed_redetection",
+                               reason="Candidate failed independent redetection")
+            with store.connect() as db:
+                stale = (not active_version(db, sid, version)
+                         or dependency and not active_version(db, *dependency))
+            if stale or clip.get("selected") != baseline or store.latest("best3_assembly",key):
+                ranking = dict(ranking, best="A", resolved=False, comparison_status="stale",
+                               reason="Selection changed during comparison")
             winner=paths["ABC".index(ranking["best"])]
             from longvideoharness.repair.verification.outcome import record_comparison
             record_comparison(store, key, review=review, candidate=stored, plan=plan_id,
                               version=version, strategy=strategy, paths=paths, winner=winner,
                               criteria=criteria, target=target, ranking=ranking)
-            if ranking["resolved"]: break
-            feedback=[ranking.get("reason","")]
-            if action=="retry_original_once":
-                # A repeated symptom is evidence of persistence, not an upstream diagnosis.
-                # C may be used only if the new render supports a specific repair.
-                samples=api.frames(Path(path),store.path.parent/"cue-frames")
-                again=dict(observed,frames=[dict(id=f"candidate/{t:.3f}",image=str(p),sha256=filehash(p)) for t,p in samples])
-                again["results"]=[dict(id=target["id"],observation=feedback[0],frame_ids=[r["id"] for r in again["frames"]])]
-                next_id,next_plan=api.live_strategy(memory,seg,native,stored,again,target)
-                if next_plan["action"]!="repair" or not api.editable(next_plan,data): break
-                plans=[(next_id,next_plan,target)]
+            if not ranking["resolved"]:
+                store.record("repair_stop", sid, dict(reason="new_evidence_and_different_plan_required",
+                             original=version, candidate=stored), inputs=[stored, plan_id])
+        run_candidate("B")
         return dict(selected=winner)
     if approved:
         return repair(None)

@@ -5,6 +5,15 @@ from pathlib import Path
 from longvideoharness.repair.detection.native import item
 
 
+def bind_source(store, segments, text):
+    """Only a separately supplied, episode-specific original can establish fidelity."""
+    if isinstance(text, str) and text.strip():
+        ep = str(segments[0]["episode"])
+        seq = store.record("episode_source", ep, {"text": text})
+        segments[0]["original_source"] = item(f"ep{ep}-original", "original_source", seq,
+                                              text=text, episode=segments[0]["episode"])
+
+
 def bind_script(segments, content, seq):
     if not isinstance(content,str) or not content.strip():
         return
@@ -87,6 +96,7 @@ def add_native_script(store, episode, segments):
     if script:
         ep=next((e for e in script["data"].get("episodes",[]) if str(e.get("episode_number"))==episode["key"]),{})
         bind_script(segments,ep.get("content"),script["seq"])
+        bind_source(store,segments,ep.get("source_text"))
 
 
 def observed_cuts(movie, cache, version):

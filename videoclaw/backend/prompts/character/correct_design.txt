@@ -1,0 +1,3 @@
+<revision>
+Edit the attached previous attempt using the feedback above. Preserve the unaffected design, camera, scale, geometry, material and lighting. Correct the identified defect in place. Deliver the revised image alone, edge to edge.
+</revision>

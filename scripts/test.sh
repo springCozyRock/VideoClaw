@@ -9,11 +9,12 @@ if [[ ! -x "$python" ]]; then
     exit 1
 fi
 export PYTHONDONTWRITEBYTECODE=1
-unset LONGVIDEOHARNESS_ROOT LONGVIDEOHARNESS_POLICY
+unset LONGVIDEOHARNESS_ROOT LONGVIDEOHARNESS_POLICY LONGVIDEOHARNESS_REPAIR LONGVIDEOHARNESS_REPAIR_PAUSE
 cd "$root/longvideoharness"
 "$python" -BS -m unittest discover -s tests
 cd "$root"
 PYTHONPATH="$root/longvideoharness" "$python" -BS -m unittest discover -s research/harness_replay/tests
+"$python" -BS -m unittest discover -s research/visual_assets/tests
 "$python" - "$root" <<'PY'
 from pathlib import Path
 import os

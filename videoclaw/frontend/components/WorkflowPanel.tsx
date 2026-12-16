@@ -521,6 +521,7 @@ export default function WorkflowPanel() {
 
     try {
       const result = await startProject({
+        assistance: params.assistance,
         idea: params.idea,
         reference_files: params.reference_files,
         material_uses: params.material_uses,
@@ -1177,6 +1178,7 @@ export default function WorkflowPanel() {
           vlm_model: s.vlm_model || '',
           image_t2i_model: s.image_t2i_model || '',
           image_it2i_model: s.image_it2i_model || '',
+          assistance: s.assistance,
           video_generation_mode: s.video_generation_mode || 'first_frame',
           video_first_frame_model: restoredFirstFrameVideoModel,
           video_start_end_model: s.video_start_end_model || 'wan2.7-i2v',
@@ -1245,6 +1247,7 @@ export default function WorkflowPanel() {
         image_t2i_model: projectParams.image_t2i_model,
         image_it2i_model: projectParams.image_it2i_model,
         // Legacy session compatibility: projectParams may come from an old session with only video_model.
+        assistance: projectParams.assistance,
         video_generation_mode: projectParams.video_generation_mode || 'first_frame',
         video_first_frame_model: projectParams.video_first_frame_model || projectParams.video_model,
         video_start_end_model: projectParams.video_start_end_model || 'wan2.7-i2v',

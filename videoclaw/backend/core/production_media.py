@@ -11,12 +11,15 @@ from pathlib import Path
 from uuid import uuid4
 
 from core.media.assets import (
-    approved_asset_versions, asset_drawing_prompt, generated_review_prompt,
+    approved_asset_versions, asset_drawing_prompt, correction_request, generated_review_prompt,
     image_limit, project_style, source_bindings,
 )
+from core.media.turnaround import check_views, eligible_sheet
+from core.media.ownership import coordinate_props, prop_context, prop_sources, shared_views
 from core.media.references import frame_sources, slots
 from core.media.video_request import timeline, video_request
 from core.production import read_json, render
+from core.production_report import video_usage
 
 
 def safe_key(key):
@@ -68,6 +71,46 @@ def review_json(prompt, images, data):
             sleep(10 * (attempt + 1))
 
 
+def review_drawing(prompt, images, data, evaluator, category=None):
+    if category != "character" or evaluator != "eval_asset":
+        return _review_drawing(prompt, images, data, evaluator)
+    compare_body = len(images) > 1
+    prompt += "\n" + render("character", "identity_requirements")
+    if compare_body:
+        prompt += "\n" + render("character", "body_plan")
+    # One schema retry on the same bytes. Never ask for another draw to fix malformed evidence.
+    for attempt in range(2):
+        review = _review_drawing(prompt, images, data, evaluator)
+        try:
+            return check_views(review, compare_body, candidate=images[-1])
+        except ValueError as exc:
+            if attempt:
+                raise
+            prompt += f"\n{exc}. Inspect the same image and include every required field in the JSON."
+
+
+def _review_drawing(prompt, images, data, evaluator):
+    """Keep the comparison roles visible when a single reference accompanies a design."""
+    if evaluator != "eval_asset" or len(images) != 2 or data.get("production_gate"):
+        return review_json(prompt, images, data)
+    from PIL import Image, ImageDraw, ImageOps
+    with tempfile.TemporaryDirectory() as tmp:
+        panel = Image.new("RGB", (1600, 1408), "#dbe2e7")
+        draw = ImageDraw.Draw(panel)
+        for path, top, height, label in zip(images, (0, 480), (430, 875),
+                                            ("A  /  SOURCE", "B  /  CANDIDATE")):
+            draw.rectangle((0, top, panel.width, top+37), fill="#102f37")
+            draw.text((18, top+10), label, fill="white", font_size=18)
+            with Image.open(path) as img:
+                thumb = ImageOps.exif_transpose(img).convert("RGB")
+                thumb.thumbnail((1592, height))
+                panel.paste(thumb, ((1600-thumb.width)//2, top+40+(height-thumb.height)//2))
+        file = str(Path(tmp) / "review.jpg")
+        panel.save(file, quality=95)
+        roles = render("character", "review_panels")
+        return review_json(roles + "\n" + prompt, [file], data)
+
+
 def allowed_reference(path, data):
     """Cache visual inspection by image content, prompt and model within this project."""
     prompt = render("reference","non_graphic_check")
@@ -89,13 +132,19 @@ def allowed_reference(path, data):
 
 
 def make_image(agent, data, client, row, category, template, evaluator, brief, sources, force=False, *, variant=False):
+    from integrations.longvideoharness.submission import mode, runtime
+    managed = mode(data) == "on"
+    if not managed and (data.get("production_gate") or os.getenv("LONGVIDEOHARNESS_ROOT")):
+        runtime(data)
+    if managed:
+        data = dict(data, _keyframe_target=evaluator=="eval_frame")
     folder=Path("code/result/image")/safe_key(data["session_id"])/"production"/safe_key(row["id"])
     with exclusive(folder):
         state=folder/"material.json"
         if state.exists():
             saved=json.loads(state.read_text())
             if len(saved.get("versions",[]))>len(row.get("versions",[])) or not row.get("signature"):
-                edits = {k: row[k] for k in ("description", "user_visual_prompt", "source_refs") if k in row}
+                edits = {k: row[k] for k in ("description", "user_visual_prompt", "source_refs", "prop_links", "drawing_brief") if k in row}
                 row.update(saved)
                 row.update(edits)
         restricted = category == "reference" and data.get("non_graphic")
@@ -106,24 +155,46 @@ def make_image(agent, data, client, row, category, template, evaluator, brief, s
         spec = None
         if evaluator == "eval_asset":
             spec = asset_drawing_prompt(category, template, style, row.get("user_visual_prompt") or brief, purposes, variant)
+            if row.get("prop_links"):
+                links = row["prop_links"]
+                # Supply the detailed names to the judge. Naming them to the artist can draw duplicates.
+                fixed = [link for link in links if link["use"] == "match"]
+                if fixed:
+                    spec += "\n" + render("character", "prop_context", links=fixed)
+                if len(fixed) != len(links):
+                    spec += "\n" + render("character", "reserve_" + category)
         _draw(agent,data,client,row,category,template,evaluator,brief,sources,force,folder,state,style,spec)
         versions = row.get("versions", [])
-        if spec is not None:
+        if managed and row.get("selection_reason")=="pending_receipt":
+            return
+        if spec is not None or managed:
             versions = [p for p in versions if row.get("records", {}).get(p, {}).get("signature") == row["signature"]]
         budget = folder / "draw_budget.json"
         attempts = json.loads(budget.read_text())["attempts"] if budget.exists() else len(versions)
         missing_review = bool(versions and row.get("records",{}).get(versions[-1],{}).get("review",{}).get("review_error"))
-        if row.get("selected") or not versions or (attempts < image_limit(data) and not missing_review):
+        if row.get("selected") or not versions or (attempts < image_limit(data) and not missing_review and not managed):
             return
         paths = [source["selected"] for source in sources]
         candidates = [file for file in versions if Path(file).is_file()]
+        if managed:
+            from longvideoharness.repair.detection.native import filehash
+            candidates = [p for p in candidates if row["records"][p].get("sha256") == filehash(p)]
         if restricted:
             candidates = [file for file in candidates if allowed_reference(file,data)]
             if row.get("ranked_candidates") != candidates:
                 row.pop("selection_review",None)
             row["ranked_candidates"] = candidates
+        if category == "character":
+            candidates = [p for p in candidates if eligible_sheet(row, p)]
         if not candidates:
-            row.update(selected="",status="waiting",selection_reason="no_eligible_candidate")
+            reason = "no_eligible_candidate"
+            if category == "character":
+                rejected = [row["records"][p].get("review", {}) for p in versions]
+                reason = ("blocked_character_design" if any(r.get("blocking") and not r.get("sheet_conflict")
+                                                           for r in rejected) else "four_views_unverified")
+            if missing_review:
+                reason = "review_error"
+            row.update(selected="",status="waiting",selection_reason=reason)
             save_record(state,row)
             return
         if spec and not data.get("production_gate"):
@@ -131,11 +202,13 @@ def make_image(agent, data, client, row, category, template, evaluator, brief, s
             candidates = eligible or candidates
         reviews = [row["records"][file]["review"] for file in candidates]
         if data.get("production_gate"):
-            prompt = generated_review_prompt(category,evaluator,row.get("user_visual_prompt") or brief,style,selection=True)
+            prompt = generated_review_prompt(category,evaluator,row.get("user_visual_prompt") or brief,style,selection=True,
+                                             links=row.get("prop_links"))
             attachments = candidates
         else:
             reference_context = "" if spec else "Reference purposes: " + json.dumps(purposes, ensure_ascii=False) + "\nFilm style: " + style
-            prompt = render("reference","eval_candidates", purpose=category, brief=spec or brief,
+            prompt = render("reference","eval_candidates", purpose=category,
+                            brief=review_requirements(data, row, category, brief, spec, style, purposes),
                             count=len(candidates), reviews=reviews, reference_context=reference_context)
             attachments = paths + candidates
         assessment_key = signature([prompt, candidates, data["vlm_model"]])
@@ -148,7 +221,9 @@ def make_image(agent, data, client, row, category, template, evaluator, brief, s
                 raise ValueError("候选素材复核结果无效")
         except Exception as exc:
             row["selection_error"] = str(exc)
-            if data.get("production_gate") and attempts >= image_limit(data):
+            if managed:
+                row.update(selected="",status="waiting",selection_reason="review_error")
+            elif data.get("production_gate") and attempts >= image_limit(data):
                 from core.production_gate import note
                 candidates = [f for f in candidates if Path(f).is_file()]
                 if candidates:
@@ -178,6 +253,12 @@ def make_image(agent, data, client, row, category, template, evaluator, brief, s
                     break
             save_record(state,row)
             return
+        if managed and (not assessment["usable"] or reviews[index-1].get("blocking")
+                        or reviews[index-1].get("visual_constraint_failed")):
+            row.update(selected="", status="waiting", recommended_candidate=candidates[index-1],
+                       selection_reason="no_usable_candidate")
+            save_record(state,row)
+            return
         if spec and not data.get("production_gate") and reviews[index-1].get("blocking"):
             assessment = dict(assessment, usable=False,
                               remaining_issues=reviews[index-1].get("issues") or assessment.get("remaining_issues", []))
@@ -202,7 +283,7 @@ def make_image(agent, data, client, row, category, template, evaluator, brief, s
 
 def _draw(agent,data,client,row,category,template,evaluator,brief,sources,force,folder,state,style,spec):
     sid = data["session_id"]
-    ratio=data.get("video_ratio","16:9")
+    ratio = "16:9" if category == "character" else data.get("video_ratio", "16:9")
     paths = [s["selected"] for s in sources]
     source_hashes = {p:hashlib.sha256(Path(p).read_bytes()).hexdigest() for p in paths if p and Path(p).is_file()}
     descriptions = [s.get("purpose",s["name"]) for s in sources]
@@ -212,6 +293,16 @@ def _draw(agent,data,client,row,category,template,evaluator,brief,sources,force,
     key = signature([category,template,brief,paths,style,ratio,model,row.get("user_visual_prompt")])
     if spec:
         key = signature([spec, [(p, source_hashes[p]) for p in paths], ratio, model])
+        if row.get("prop_links"):
+            key = signature([key, row["prop_links"]])
+    from integrations.longvideoharness.submission import mode
+    if mode(data)=="on":
+        from integrations.longvideoharness.images import produce
+        key = signature([key,[source_hashes[p] for p in paths]])
+        return produce(agent,data,client,row,category,template,evaluator,brief,force,folder,state,
+                       style,spec,key,model,paths,source_hashes,descriptions)
+    if category == "character" and row.get("selected") and not eligible_sheet(row, row["selected"]):
+        row.update(selected="", status="waiting", selection_reason="four_views_unverified")
     if row.get("signature")==key and row.get("selected") and Path(row["selected"]).is_file() and not force:
         return
     budget_file=folder/"draw_budget.json"
@@ -245,9 +336,11 @@ def _draw(agent,data,client,row,category,template,evaluator,brief,sources,force,
         restricted = category == "reference" and data.get("non_graphic")
         if restricted:
             prompt += "\n" + render("storyboard","non_graphic")
+        draw_model, inputs, input_hashes, prompt = correction_request(
+            data, row, category, key, model, paths, source_hashes, prompt, feedback)
         save_record(budget_file,dict(attempts=attempt,limit=image_limit(data),signature=key,attempts_by_spec=history))
         try:
-            file=client.generate_image(prompt=prompt,model=model,image_paths=paths or None,save_dir=str(folder),
+            file=client.generate_image(prompt=prompt,model=draw_model,image_paths=inputs or None,save_dir=str(folder),
                                        session_id=sid,video_ratio=ratio,resolution="2K")[0]
         except Exception as exc:
             error = str(exc)
@@ -259,14 +352,16 @@ def _draw(agent,data,client,row,category,template,evaluator,brief,sources,force,
         if not Path(file).is_file():
             raise ValueError("生成图片不存在")
         if data.get("production_gate"):
-            review_prompt = generated_review_prompt(category,evaluator,row.get("user_visual_prompt") or brief,style)
+            review_prompt = generated_review_prompt(category,evaluator,row.get("user_visual_prompt") or brief,style,
+                                                    links=row.get("prop_links"))
             attachments = [file]
         else:
             review_prompt=render("character" if evaluator=="eval_asset" else "reference", evaluator,
-                                 brief=spec or brief,sources=descriptions,style=style)
+                                 brief=review_requirements(data, row, category, brief, spec, style, descriptions),
+                                 sources=descriptions,style=style)
             attachments = paths + [file]
         try:
-            review=review_json(review_prompt,attachments,data)
+            review=review_drawing(review_prompt, attachments, data, evaluator, category)
             if type(review.get("is_acceptable")) is not bool:
                 raise ValueError("评审缺少合格标记")
             if spec and "blocking" in review:
@@ -279,13 +374,15 @@ def _draw(agent,data,client,row,category,template,evaluator,brief,sources,force,
         if restricted and not allowed_reference(file,data):
             review.update(is_acceptable=False,visual_constraint_failed=True,suggested_fix=render("storyboard","non_graphic"))
         row.setdefault("versions",[]).append(file)
-        row.setdefault("records",{})[file]=dict(prompt=prompt,model=model,sources=paths,source_hashes=source_hashes,review=review,signature=key)
+        row.setdefault("records",{})[file]=dict(prompt=prompt,model=draw_model,sources=inputs,
+            source_hashes=input_hashes,review=review,signature=key,
+            sha256=hashlib.sha256(Path(file).read_bytes()).hexdigest())
         if data.get("production_gate"):
             from core.production_gate import note
             row["records"][file]["review_inputs"] = [file]
             note(data,"reference" if category=="reference" else "design",row["id"],
                  dict(attempt=attempt,limit=image_limit(data),artifact_version=file,
-                      evaluator=evaluator,expected=brief,generation_sources=paths,review_inputs=[file],review=review))
+                      evaluator=evaluator,expected=brief,generation_sources=inputs,review_inputs=[file],review=review))
         row["visual_prompt"]=prompt
         if review["is_acceptable"]:
             row.update(selected=file,status="done")
@@ -328,9 +425,11 @@ def _review_asset_versions(data, rows, folder, alternatives):
                 continue
             paths.append(version)
             entries.append(dict(number=len(paths), id=row["id"], name=row["name"],
-                                description=row.get("user_visual_prompt") or row["description"], selected=version == row["selected"]))
+                                description=row.get("user_visual_prompt") or row.get("drawing_brief") or row["description"], selected=version == row["selected"],
+                                prop_links=row.get("prop_links", [])))
     prompt = render("character", "eval_style_set", style=project_style(data), entries=entries)
-    key = signature([prompt, paths, data["vlm_model"]])
+    key = signature([prompt, [(p, hashlib.sha256(Path(p).read_bytes()).hexdigest()) for p in paths],
+                     data["vlm_model"]])
     record = folder / ("style_" + key + ".json")
     if record.exists():
         return json.loads(record.read_text())
@@ -382,6 +481,14 @@ def _review_asset_versions(data, rows, folder, alternatives):
     return issues
 
 
+def review_requirements(data, row, category, brief, spec, style, purposes):
+    if spec and not data.get("production_gate") and row.get("prop_links"):
+        reserved = [link for link in row["prop_links"] if link["use"] == "reserve"]
+        if reserved:
+            return spec + "\n" + render("character", "prop_context", links=reserved)
+    return spec or brief
+
+
 def assets(agent,data,client,iv):
     art = agent._session_artifacts(data)
     script = art["script_generation"]
@@ -397,8 +504,22 @@ def assets(agent,data,client,iv):
             data = dict(data, _asset_style=plan["visual_style"])
             refs = {key:asset.get("source_refs", []) for key,asset in catalog.items()}
         else:
-            catalog = script["asset_catalog"]
+            from copy import deepcopy
+            catalog = deepcopy(script["asset_catalog"])
+            coordinate_props(catalog, (s for ep in script.get("episodes", [])
+                                       for s in ep.get("scenes", []) if s.get("assets")))
             refs = source_bindings(catalog, previous)
+        drawing_briefs = (plan or script).get("drawing_briefs", {})
+        if not plan and "drawing_briefs" not in script and data.get("llm_model"):
+            from core.asset_plan import separate_drawing_briefs
+            bindings = {s["scene_id"]: s for ep in script.get("episodes", [])
+                        for s in ep.get("scenes", []) if s.get("assets")}
+            drawing_briefs = separate_drawing_briefs(agent, data, catalog, folder, bindings)
+        # A supplied catalog already has scene assignments. Propagate its resolved
+        # links to frame planning without replacing the existing episodes.
+        if plan is None and (drawing_briefs or catalog != script["asset_catalog"]):
+            plan = dict(asset_catalog=catalog, drawing_briefs=drawing_briefs,
+                        visual_style=script.get("visual_style", ""))
         prior_plan = art.get("character_design", {}).get("asset_plan", {})
         prior_scope = prior_plan.get("episode_versions", {})
         extended = bool(prior_scope and plan and prior_scope.items() < plan.get("episode_versions", {}).items())
@@ -420,7 +541,8 @@ def assets(agent,data,client,iv):
                 description = (edit.get("description") if isinstance(edit, dict) else edit) or description
             row = dict(saved, id=key, name=asset["name"] + " · " + asset["look"],
                        description=description,
-                       look=asset["look"], entity_id=asset["entity_id"], source_refs=refs[key])
+                       look=asset["look"], entity_id=asset["entity_id"], source_refs=refs[key],
+                       prop_links=prop_context(asset, catalog), requires_four_views=group == "characters")
             done[key] = row
             if (extended and saved.get("selected") and Path(saved["selected"]).is_file()
                     and key not in iv.get("regenerate_" + group, [])
@@ -433,38 +555,59 @@ def assets(agent,data,client,iv):
         def draw(key, force=False):
             asset, row = catalog[key], done[key]
             base = done.get(asset["base"])
-            if base and not base.get("selected"):
-                row.update(selected="", status="waiting")
+            details = prop_sources(row["prop_links"], done)
+            if (base and not base.get("selected")) or any(not detail["selected"] for detail in details):
+                row.update(selected="", status="waiting", selection_reason="missing_design_dependency")
                 return
             sources = ([dict(base, purpose="Selected base image for this entity: preserve identity, proportions or spatial layout.")] if base else []) + [
-                dict(selected=r["path"], name=asset["name"], purpose=r["purpose"]) for r in refs[key]]
+                dict(selected=r["path"], name=asset["name"], purpose=r["purpose"]) for r in refs[key]] + details
             category = {"characters":"character", "settings":"setting", "props":"prop"}[asset["group"]]
             template = "prop" if category == "prop" else "production_base"
             brief = row["description"]
+            if key in drawing_briefs and brief == asset["description"] and not row.get("user_visual_prompt"):
+                brief = drawing_briefs[key]
             if category in ("character", "prop"):
                 brief = dict(name=asset["name"], description=brief)
                 if category == "character" and asset.get("species"):
                     brief["species"] = asset["species"]
+            row["drawing_brief"] = brief["description"] if isinstance(brief, dict) else brief
             make_image(agent, data, client, row, category, template, "eval_asset", brief, sources, force, variant=bool(base))
             if key in pinned and row.get("records", {}).get(pinned[key], {}).get("signature") != row.get("signature") and key not in iv.get("select_" + asset["group"], {}):
                 pinned.pop(key)
             if key in pinned:
                 if pinned[key] not in row.get("versions", []):
                     raise ValueError("未知素材版本")
+                if category == "character" and not eligible_sheet(row, pinned[key]):
+                    raise ValueError("所选角色版本没有通过当前四视图检查")
                 row.update(selected=pinned[key], status="done")
 
-        for key in done:
+        # Prop designs precede dependent wide views. Base looks still precede variants.
+        order = sorted(done, key=lambda key: catalog[key]["group"] != "props")
+        for key in order:
             draw(key, key in iv.get("regenerate_" + catalog[key]["group"], []))
         issues = {}
-        while done and all(row.get("selected") for row in done.values()):
-            issues = review_asset_set(data, done.values(), folder)
+        inspected = set()
+        checks = []
+        while done:
+            available = [row for row in done.values() if row.get("selected")]
+            if len(available) < 2:
+                break
+            # Recheck the actual combination after switching to existing alternatives.
+            selection = tuple((row["id"], row["selected"]) for row in available)
+            if selection in inspected:
+                break
+            inspected.add(selection)
+            issues = review_asset_set(data, available, folder)
+            checks.append(dict(selected=dict(selection), complete=len(available) == len(done), issues=issues))
             if data.get("production_gate"):
                 from core.production_gate import note
                 for key, issue in issues.items():
                     note(data,"design_set",key,dict(artifact_version=done[key]["selected"],review=issue))
             changed = set()
-            redrawn = False
-            for key, row in done.items():
+            for key in order:
+                row = done[key]
+                if not row.get("selected"):
+                    continue
                 issue = issues.get(key)
                 prior = row["selected"]
                 if issue and key not in pinned:
@@ -473,11 +616,16 @@ def assets(agent,data,client,iv):
                 row["style_fix"] = fix
                 budget = folder / key / "draw_budget.json"
                 attempts = json.loads(budget.read_text())["attempts"] if budget.is_file() else len(row["versions"])
-                if key not in pinned and (catalog[key]["base"] in changed or (fix and attempts < image_limit(data))):
-                    draw(key, True)
-                    redrawn = True
+                updated = catalog[key]["base"] in changed or any(
+                    link["look_id"] in changed and link["use"] == "match" for link in row["prop_links"])
+                if key not in pinned and (updated or (fix and attempts < image_limit(data))):
+                    if attempts >= image_limit(data):
+                        row.update(selected="", status="waiting", selection_reason="changed_design_dependency")
+                    else:
+                        draw(key, True)
                 elif issue and issue.get("blocking") and key not in iv.get("select_" + catalog[key]["group"], {}):
-                    if data.get("production_gate"):
+                    from integrations.longvideoharness.submission import mode
+                    if data.get("production_gate") and mode(data) != "on":
                         row.update(selected=issue["best"],status="done",selection_reason="best_available_with_set_issue")
                     else:
                         row.update(selected="", status="waiting", recommended_candidate=issue["best"],
@@ -485,8 +633,6 @@ def assets(agent,data,client,iv):
                 if row.get("selected") != prior:
                     changed.add(key)
                 save_record(folder / key / "material.json", row)
-            if not redrawn:
-                break
         rows = {group:[row for key,row in done.items() if catalog[key]["group"] == group] for group in groups}
         from core.harness_hooks import adapter_for
         memory = adapter_for(data)
@@ -496,7 +642,7 @@ def assets(agent,data,client,iv):
             if selected and adaptive_enabled(data):
                 from longvideoharness.diagnostics.detection.references import schedule
                 schedule(memory.store,"asset",selected.values(),memory.media_root)
-        return result(data, rows, style_issues=issues, **({"asset_plan":plan} if plan else {}))
+        return result(data, rows, style_issues=issues, asset_checks=checks, **({"asset_plan":plan} if plan else {}))
 
 
 def materials(agent,data,client,iv):
@@ -515,7 +661,9 @@ def materials(agent,data,client,iv):
                 text_ticket(memory,seg,art)
             sources = []
             for binding in seg["visual_plan"]["sources"]:
-                source = dict(images[binding["look_id"]], purpose=binding["purpose"])
+                source = dict(images[binding["look_id"]], purpose=binding["purpose"],
+                              look_id=binding["look_id"], detail_looks=binding.get("detail_looks", []),
+                              staged_looks=binding.get("staged_looks", []))
                 if "character_id" in binding:
                     source["character_id"] = binding["character_id"]
                 sources.append(source)
@@ -539,8 +687,10 @@ def materials(agent,data,client,iv):
                         raise ValueError(f"缺少素材 {source['name']}")
                     row.update(selected=source["selected"],versions=[source["selected"]],status="done")
                 else:
+                    shared = shared_views(references)
+                    drawing = dict(brief, shared_objects=shared) if shared else brief
                     make_image(agent,data,client,row,"reference","storyboard_grid" if role=="grid" else "frame_visual",
-                               "eval_grid" if role=="grid" else "eval_frame",brief,references,
+                               "eval_grid" if role=="grid" else "eval_frame",drawing,references,
                                key in iv.get("regenerate_scenes",[]))
                 if row.get("user_visual_prompt"):
                     row["description"]=row["user_visual_prompt"]
@@ -590,16 +740,20 @@ def videos(agent, data, iv, *, segment_id=None):
 def _videos(agent,data,iv,*,segment_id=None):
     from core.video_submission import Submission, SubmissionUncertain
     from models.video_client import VideoClient
-    from core.harness_hooks import adapter_for, adaptive_enabled, TracedClient
-    memory = adapter_for(data)
+    from core.harness_hooks import adaptive_enabled, TracedClient
+    from integrations.longvideoharness import submission
+    memory = submission.runtime(data)
+    policy = submission.mode(data)
+    managed = policy == "on"
     art=agent._session_artifacts(data)
-    adaptive = memory is not None and adaptive_enabled(data)
+    adaptive = memory is not None and not data.get("production_gate") and adaptive_enabled(data)
     if adaptive:
         data=dict(data,_film_dispatch=True)
     previous=prior_rows(art.get("video_generation",{}),("clips",))
     rows=art["reference_generation"]["scenes"]
     clips=[]
-    memory_mode = os.getenv("LONGVIDEOHARNESS_MEMORY") if memory else None
+    memory_mode = ((data.get("memory_policy") or os.getenv("LONGVIDEOHARNESS_MEMORY"))
+                   if memory and not data.get("production_gate") else None)
     if memory_mode in ("shadow", "on"):
         from core.production import capabilities
         from longvideoharness.adapters.shot_video import index_designs, prepare
@@ -703,7 +857,7 @@ def _videos(agent,data,iv,*,segment_id=None):
             elif shot_context:
                 injected, evidence = [], []
             else:
-                injected, evidence = memory.video_context(seg,materials) if memory else ([],[])
+                injected, evidence = memory.video_context(seg,materials) if memory and not data.get("production_gate") else ([],[])
             if shot_context:
                 injected = list(dict.fromkeys([*shot_context["constraints"], *injected]))
                 evidence.append(shot_context["seq"])
@@ -725,6 +879,9 @@ def _videos(agent,data,iv,*,segment_id=None):
                 evidence.extend(spatial_inputs)
                 if constraints:
                     prompt += "\n<opening_state>\n" + "\n".join(constraints) + "\n</opening_state>"
+            if managed:
+                from longvideoharness.repair.planning.upstream import prepare_inputs
+                prompt, params = prepare_inputs(memory.store, key, materials, prompt, params, injected)
             if validate_submission:
                 validate_submission(dict(params,prompt=prompt))
                 if not pinned:
@@ -737,6 +894,11 @@ def _videos(agent,data,iv,*,segment_id=None):
             if outstanding:
                 raise SubmissionUncertain(f"Earlier video submission needs reconciliation: {outstanding[0]}")
             regenerate = key in iv.get("regenerate_clips", [])
+            operation = iv.get("operation_id") if managed and regenerate else None
+            if operation is not None and not receipt.exists():
+                if not submission.manual_operation(memory.store, key, operation, sig):
+                    clips.append(clip)
+                    continue
             if (not regenerate and not receipt.exists() and sig == clip.get("signature")
                     and (clip.get("selected") or clip.get("missing_video"))
                     and not usable_video(clip.get("selected") or clip["missing_video"])):
@@ -760,13 +922,22 @@ def _videos(agent,data,iv,*,segment_id=None):
                     client = VideoClient()
                 raw_client = client
                 if memory:
+                    if managed:
+                        submission.bind(journal, memory.store, key, clip, regenerate,
+                                        operation=operation, signature=sig)
+                        for shot in seg.get("shots", []):
+                            if shot.get("source_text") and shot.get("unit_id"):
+                                memory.store.record("source", key+"/"+shot["unit_id"], dict(text=shot["source_text"]))
                     parents = memory.video_inputs(seg,materials)
                     submission_context = dict(text=injected,media=[r["selected"] for r in materials])
                     if shot_context and shot_context["additions"]:
                         submission_context["supplements"] = shot_context["additions"]
                     context_seq = memory.store.record("video_context",key,submission_context,inputs=parents+evidence)
-                    client = TracedClient(client, memory, key, [context_seq],validate_submission,review_references=adaptive)
+                    client = TracedClient(client, memory, key, [context_seq],validate_submission,review_references=adaptive,
+                                          snapshot_media=managed)
                 def generate(destination):
+                    if managed:
+                        return submission.generate_once(agent, client, prompt, params, data, key, destination, journal)
                     if data.get("production_gate"):
                         client.generate_video(prompt=prompt,save_path=destination,**params)
                         return prompt,None,None
@@ -806,10 +977,12 @@ def _videos(agent,data,iv,*,segment_id=None):
                                                   else [context_seq]))
                     memory.store.record("clip_version",media,dict(media=media),inputs=[seq])
                 save_record(state,clip)
+                if managed:
+                    submission.complete(journal, memory.store)
                 receipt.unlink()
             if data.get("production_gate") and clip.get("selected"):
                 from core.production_gate import review_clip
-                review_clip(data,seg,clip,state,agent)
+                review_clip(data,seg,clip,state,agent, memory=memory, locked=bool(selected))
             clip.pop("film_review",None)
             if memory and clip.get("selected"):
                 media = memory.media(clip["selected"])
@@ -834,7 +1007,10 @@ def _videos(agent,data,iv,*,segment_id=None):
             agent._report_progress("视频生成",key,None,data={"asset_complete":dict(type="clips",**clip)})
     if segment_id is not None and not clips:
         raise ValueError("Unknown segment "+segment_id)
-    stage = result(data,dict(clips=clips))
+    stage = result(data, dict(clips=clips), video_usage=video_usage(clips))
+    if managed:
+        from longvideoharness.repair.planning.attempt_budget import accounting
+        stage["payload"]["draw_usage"] = accounting(memory.store)
     if checks:
         stage["payload"]["harness_checks"] = checks.finish()
     if any(c.get("status")=="waiting" for c in clips):

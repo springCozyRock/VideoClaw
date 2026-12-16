@@ -1,194 +1,58 @@
 <instructions>
-Design the shots and generation inputs for this planned video segment.
+Direct one segment of the supplied screenplay. Keep the causal action, reveal and reaction legible in the final cut. Use the requested creative language.
 </instructions>
 
 <inputs>
 Target seconds: {duration}
 Model capabilities: {capabilities}
 Scene and continuity: {scene}
-Available assets: {assets}
+Available looks: {assets}
 Script units: {units}
 Style: {style}
 </inputs>
 
 <instructions>
-[Shots]
-Return one shot per unit, with unit_id, shot_type, duration in seconds and content. Reserve each unit's speech_floor_s for the complete original delivery, including its ending. Stage concurrent action during the line. Use the remaining time for any separate reaction or silent hold. Durations must add up to the target.
-Write one to three filmable sentences of camera and performance direction per shot. Include framing or camera position when needed, who acts, and what visibly changes. The program adds shot numbers and timecodes. Use the project's requested creative language where specified.
-Derive visible action from the script and references. Keep field names, benchmark IDs, JSON, translations and commentary out of the shot. The program adds the locked spoken_line separately. For dialogue, stage the visible speaker or listener's reaction. For thought or narration, stage gaze, posture or concurrent action without lip-sync. Preserve the order of multiple voices. Do not repeat or translate the words in visual action. Required visible writing on signs or props may appear verbatim. Apply the same visible-state discipline to reference descriptions and continuity.
-A new scene may establish the space. When a cut depends on staging, describe the subject’s position relative to a fixed feature or another subject. Carry established positions forward until the action changes them. Screen left and right can reverse with the camera. Supply continuity_note and a neutral observation_question only when a later segment depends on them.
+Fill exactly the supplied shot_slots keys. Each value is ONE object with shot_type, duration (positive seconds) and content. Keep every event of that unit in this object. A sequence of poses or grid panels never creates extra slots. Allocate the target across the units, honoring speech_floor_s and complete line endings. Timecodes, cast, original words and order are bound by the program.
 
-Show the turn in the story through what the audience can see. When a discovery, decision or change of feeling matters, write its cue and the visible response together in the shot content. A listener might reach for a letter, recognize the handwriting and draw their hand back. A cut to the untouched letter can carry the same hesitation. Choose the gesture, framing or pause that fits the character and the time available. A quiet reaction can take the whole shot.
+Read the original unit before deciding what must be visible. State the framing and first visible subject at each cut, then a motivated camera movement or hold. A reverse angle may swap screen sides. Track gaze, contact, scale, costume, light and prop possession relative to fixed features. The previous_plan and earlier_in_scene describe intended staging. On a return after a cutaway, use the most recent matching look and prop state until the script changes them. Do not introduce anyone just because they appeared earlier. Use next_unit to prepare the cut without playing that action early. Respect visible_cast, including an empty cast. Keep IDs, metadata, translations and dialogue out of content and visual facts. The program adds audio. Let the visible speaker perform, a listener react, or a thought play silently. Preserve visible writing when required.
 
-[Generation mode and assets]
-Choose one supported mode per segment. Identify the visible fact the viewer must recognize for the action or cut to make sense. Use the script units, continuity and any explicit image requirement as evidence. Decide what the available looks already establish, then choose the fewest new stills that cover the remaining requirement. When equally adequate, prefer multiref2v. Keep motion, pacing and intermediate changes in shot content.
+For multiref2v, use performance_beats for a consequential action, a handover of attention, or a reaction whose timing matters. Give one to three ordered beats (phase opening, middle or closing; actor, action, visible_result and optional cue). Use the exact asset name for a named actor. If multiple looks of that actor are selected, specify the matching actor_look_id on that beat. Never transfer the previous subject's action to the new subject at a cut. Give the physical cause and readable outcome. Keep framing in content, avoid duplicating choreography. For purposeful stillness use performance_hold with a visible reason instead. Avoid forcing motion into an establishing view.
 
-1. multiref2v (default): Use available references when they establish the necessary identity, prop design or setting and ordinary staging can convey the action. Dialogue across reverse angles, a walk into a room, or a handoff can all use this mode. Select only the looks needed on screen within max_images. State what each controls and when it applies if a subject changes form. Show scale changes against a recognizable feature. Bind local light or effects to the specified shot and subject.
-2. fflf2v: Choose this when the opening AND closing states each have to match a specific composition or continuity condition, and the action between them can vary. For example, enter on the previous shot's closed cabinet and exit on the exact open-cabinet view required by the next cut. Describe first_frame and last_frame as separate stills with camera position, subject placement and the changed state.
-3. keyframe2v: Choose this when the story depends on seeing a particular pose, contact, reveal or spatial relationship that the available views leave ambiguous. A routine handoff can use references. If the clue is which of two identical envelopes passes under the table, anchor the instant where hand, marking and table edge are visible together. Supply one keyframe per indispensable state, in unit order, within max_images. Give unit_id, moment and visible_state. Leave free motion between anchors.
-4. grid2v: Choose this when the relationship ACROSS ordered views carries the beat, such as a graphic match across a cut or an ordered reveal whose framing must preserve the same landmark. Identify the feature the panels must share and what changes from panel to panel. The renderer receives one sheet. Give a simple reading_order and the fewest legible panels, each with unit_id and visual_beat. Multiple panels may belong to one shot. State the sequence in shot content as well.
+Supply exit_state as a map of relevant look IDs to visible facts at the cut. Use an empty object if nothing carries forward. When the following segment depends on a fact, supply continuity_note and a neutral observation_question. Keep them visual.
 
-For overlapping cases, ask where a mismatch would be visible: at entry and exit for fflf2v, within an individual moment for keyframe2v, or only by comparing successive compositions for grid2v. A high shot count or dramatic subject alone is insufficient reason to generate art. In mode_reason, name the actual beat and the evidence that makes the chosen inputs sufficient. For generated art, identify the missing visual relationship or the explicit image request.
+[Choice of visual conditions]
+Start with multiref2v. Build visual_plan.sources as ordered objects with look_id and purpose, including the named people on screen. Keep within max_images. Give each reference a distinct job and time of use. Reuse continuing looks where the script permits. A match prop_link identifies one object in two views. Use the detail only when its features must read. For reserve, stage the object separately when required. Never add a second copy. Compare the identity, motion and lighting cost of generating new art with the specific failure if only references and staged cuts are used. Adjust framing, timing and blocking first. Complexity, character count and action verbs do not justify changing modes. Prefer references on uncertainty. Explain the choice for this segment in mode_reason.
+
+Only switch for an indispensable constraint grounded in the original unit. Keep sources usable as a fallback. For an alternative, add route_evidence with unit_id, a verbatim source_quote from its text, constraint from below, reference_gap explaining why the available looks plus direction cannot establish it, and tradeoff explaining why the gain is worth the risk. Keep this evidence out of shot content.
+
+- fflf2v / both_endpoints requires both entry and exit compositions to be fixed. Include distinct first_frame and last_frame descriptions in visual_plan. Leave the path between them free.
+- keyframe2v / precise_moment needs a specific, otherwise ambiguous visual relationship. Supply visual_plan.keyframes in unit order, each with unit_id, moment and visible_state. Include the cited unit. Limit to indispensable stills within max_images.
+- grid2v / loose_sequence requires a coarse sequence of compositions that works on a single sheet. Supply reading_order and at least two panels with unit_id and visual_beat in visual_plan. Multiple panels can share a unit. Do not rely on exact alignment.
+
+For Wan, separate identity, movement and style references, and give each timed shot one legible progression. For Seedance, specify character and reference roles consistently across cuts, and state camera movement and action in the text even when a board is supplied. The renderer numbers the attachments.
 </instructions>
 
 <output_format>
-Return a single JSON object containing shots, generation_mode, mode_reason and visual_plan. Put mode-specific fields inside visual_plan. If validation_error is present, correct previous_answer and return the complete object. The four independent examples illustrate the different modes. Return only the example's structure for the chosen mode, using the actual inputs.
+Return one JSON object. Include shot_slots, generation_mode, mode_reason, visual_plan and exit_state. On validation_error return the complete corrected object.
 </output_format>
 
 <example>
-multiref2v
 {{
-  "shots": [
-    {{
-      "unit_id": "U001",
-      "shot_type": "medium shot",
-      "duration": 3,
-      "content": "Follow Cen up the south steps. At the beacon she stops with one hand on the railing."
-    }},
-    {{
-      "unit_id": "U002",
-      "shot_type": "close-up",
-      "duration": 3,
-      "content": "Cut close on her profile. Her eyes shift to the north window before her head turns. Hold on her listening face."
+  "shot_slots": {{
+    "U001": {{
+      "shot_type": "close-up", "duration": 4,
+      "content": "Cut to Mira's hand at the cabinet. Hold the key and the latch in focus.",
+      "performance_beats": [
+        {{"phase": "middle", "actor": "Mira", "action": "Turn the key", "visible_result": "The brass latch springs up."}}
+      ]
     }}
-  ],
-  "generation_mode": "multiref2v",
-  "mode_reason": "The existing references establish appearance and blocking for this walk and glance.",
-  "visual_plan": {{
-    "sources": [
-      {{
-        "look_id": "character_001_00",
-        "purpose": "Keep Cen's short curls, notched left brow and blue-gray shirt."
-      }},
-      {{
-        "look_id": "setting_001_00",
-        "purpose": "Fix the north window, central beacon and south steps in place."
-      }}
-    ]
-  }}
-}}
-</example>
-
-<example>
-fflf2v
-{{
-  "shots": [
-    {{
-      "unit_id": "U001",
-      "shot_type": "medium shot",
-      "duration": 3,
-      "content": "Locked camera. Cen reaches from frame left and lifts the brass lamp off the sill."
-    }},
-    {{
-      "unit_id": "U002",
-      "shot_type": "close-up",
-      "duration": 3,
-      "content": "Follow the lamp down to the table as Cen releases it."
-    }}
-  ],
-  "generation_mode": "fflf2v",
-  "mode_reason": "The brief requires two specified match-cut compositions, one on the sill at entry and the other at the table at exit. The asset views contain neither composition.",
-  "visual_plan": {{
-    "sources": [
-      {{
-        "look_id": "character_001_00",
-        "purpose": "Keep Cen's short curls, notched left brow and blue-gray shirt."
-      }},
-      {{
-        "look_id": "prop_001_00",
-        "purpose": "Keep the hexagonal brass frame and the wave engraved on the shade."
-      }}
-    ],
-    "first_frame": "Medium shot: the lamp stands on the sill, engraving toward camera, hand just left of the ring.",
-    "last_frame": "Close-up: lamp upright at the table center, ring down, open hand at frame left."
-  }}
-}}
-</example>
-
-<example>
-keyframe2v
-{{
-  "shots": [
-    {{
-      "unit_id": "U001",
-      "shot_type": "medium shot",
-      "duration": 3,
-      "content": "Cen finds a broken wave engraved on the brass base and turns the shade above it."
-    }},
-    {{
-      "unit_id": "U002",
-      "shot_type": "close-up",
-      "duration": 3,
-      "content": "Close on the seam as the two engraved half-waves align and a hidden catch opens."
-    }}
-  ],
-  "generation_mode": "keyframe2v",
-  "mode_reason": "The clue is one continuous wave across two rotating parts. The prop reference shows the halves apart; one insert fixes their exact alignment.",
-  "visual_plan": {{
-    "sources": [
-      {{
-        "look_id": "character_001_00",
-        "purpose": "Keep Cen's short curls, notched left brow and blue-gray shirt."
-      }},
-      {{
-        "look_id": "prop_001_00",
-        "purpose": "Keep the two half-wave engravings on the hexagonal lamp."
-      }}
-    ],
-    "keyframes": [
-      {{
-        "unit_id": "U002",
-        "moment": "The mark becomes legible",
-        "visible_state": "At the seam, the tip of the shade’s engraved half-wave meets the beginning of the base’s half-wave, forming one unbroken line."
-      }}
-    ]
-  }}
-}}
-</example>
-
-<example>
-grid2v
-{{
-  "shots": [
-    {{
-      "unit_id": "U001",
-      "shot_type": "medium shot",
-      "duration": 3,
-      "content": "From the north window toward the steps, Cen enters left and stops next to the beacon."
-    }},
-    {{
-      "unit_id": "U002",
-      "shot_type": "close-up",
-      "duration": 3,
-      "content": "Match cut from the beacon light to its reflection in Cen's eye, at the same position in the image."
-    }}
-  ],
-  "generation_mode": "grid2v",
-  "mode_reason": "The brief calls for a two-panel composition match: the beacon light at the end of the wide view occupies the same point as its reflection in the eye. The separate asset views do not establish this alignment.",
-  "visual_plan": {{
-    "sources": [
-      {{
-        "look_id": "character_001_00",
-        "purpose": "Keep Cen's short curls, notched left brow and blue-gray shirt."
-      }},
-      {{
-        "look_id": "setting_001_00",
-        "purpose": "Fix the north window, central beacon and south steps in place."
-      }}
-    ],
-    "reading_order": "One row, two panels, left to right.",
-    "panels": [
-      {{
-        "unit_id": "U001",
-        "visual_beat": "Wide view from the window: Cen enters by the steps. The beacon light sits at the upper-right thirds intersection."
-      }},
-      {{
-        "unit_id": "U002",
-        "visual_beat": "Tight profile: the reflected beacon light in Cen’s eye sits at the same upper-right thirds intersection."
-      }}
-    ]
   }},
-  "continuity_note": "Continue from Cen facing the beacon in profile.",
-  "observation_question": "Which side of the frame does Cen look toward in the last shot?"
+  "generation_mode": "multiref2v",
+  "mode_reason": "The key and the cabinet are distinct in the references. The turn can play in a single insert.",
+  "visual_plan": {{"sources": [
+    {{"look_id": "character_001_00", "purpose": "Mira's hands and jacket cuffs."}},
+    {{"look_id": "prop_001_00", "purpose": "The cabinet, key and brass latch."}}
+  ]}},
+  "exit_state": {{"prop_001_00": "The latch is up. The key remains in the lock."}}
 }}
 </example>
